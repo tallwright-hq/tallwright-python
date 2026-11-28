@@ -59,7 +59,7 @@ the log and runs the witness, and nothing here claims they are independent of ea
 ## Installation
 
 ```bash
-pip install tallwright-cloud==1.0.0rc2
+pip install tallwright-cloud==1.0.0rc3
 ```
 
 Python 3.11, 3.12 or 3.13. This is a release candidate: pin the version as shown. The SDK requires

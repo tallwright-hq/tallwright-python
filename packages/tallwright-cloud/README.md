@@ -29,7 +29,9 @@ client.submit({"slot": "2026-11-03T09:00", "service": "haircut"}, action_type="a
   of a sentence. `client.flush()` waits for what was submitted; `client.close()` flushes and ends the
   sending thread; `client.status()` says what is queued and whether sending stopped.
 - `client.capture(content, …)` waits for the door's receipt and raises when it does not come. For an
-  action that must not run unrecorded.
+  action that must not run unrecorded. What the same client submitted before it reaches the door first,
+  so the context an action followed is placed and stamped before the action; `capture` waits for that
+  no longer than the client's `timeout`, and not while the door decides nothing.
 
 `await client.asubmit(…)` and `await client.acapture(…)` do the same from a coroutine without holding
 up its event loop. Both ways commit, write and read the door's answer through the same code.

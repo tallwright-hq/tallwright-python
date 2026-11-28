@@ -26,12 +26,24 @@ deployment that must not act unrecorded uses a framework adapter instead. A span
 never reaches any processor, so :func:`install` refuses a provider whose sampler can drop one; sample in
 your collector instead. Arguments, results and messages are opt-in in the conventions: what a span did
 not carry is named in ``absent``, never guessed.
+
+**Off the agent's thread.** A span ends on the thread that ran it, a voice agent's event loop among them,
+and writing a record's evidence takes the disk's time (``fsync``). So ``on_end`` copies what the records are
+made of and queues it, and one thread of the processor's own makes them, in the order the spans ended, as
+the SDK's batch span processor exports. :meth:`TallwrightSpanProcessor.force_flush` and ``shutdown`` wait for
+that queue, then for the client: call one at the end of a run. A span that ends while ``QUEUE_SIZE`` spans
+wait already is not recorded, and the logger says so, by its operation and never with content.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import os
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
@@ -51,6 +63,12 @@ INFERENCE = frozenset({"chat", "text_completion", "generate_content"})
 PART_TYPES = frozenset({"text", "tool_call", "tool_call_response", "blob", "file", "uri"})
 OMITTED = "[omitted: not a recorded message-part type]"
 
+#: How many ended spans may wait for the processor's thread, the SDK's batch span processor's default. A span
+#: that ends while this many wait is not recorded, and a warning says so.
+QUEUE_SIZE = 2048
+#: How long ``shutdown`` waits, in seconds: for the queue, then for the client.
+SHUTDOWN_TIMEOUT = 30.0
+
 
 class SamplerDropsSpans(ValueError):
     """The provider's sampler can drop a span, and a dropped span would be an action nobody recorded."""
@@ -60,6 +78,27 @@ def _when(nanoseconds: int | None) -> str | None:
     if nanoseconds is None:
         return None
     return datetime.fromtimestamp(nanoseconds / 1e9, tz=timezone.utc).isoformat()
+
+
+def _where(span: ReadableSpan) -> dict[str, str | None]:
+    context = span.get_span_context()
+    if context is None:
+        return {"trace_id": None, "span_id": None}
+    return {"trace_id": format(context.trace_id, "032x"), "span_id": format(context.span_id, "016x")}
+
+
+@dataclass(frozen=True)
+class _Ended:
+    """What a span's records are made of, copied as it ends: the span object may be changed or reused later.
+
+    Attribute values are strings, numbers, booleans or tuples of them, so a copy of the mapping is a copy.
+    """
+
+    name: str
+    attributes: dict[str, Any]
+    start_time: int | None
+    end_time: int | None
+    where: dict[str, str | None]
 
 
 def _value(raw: Any) -> Any:
@@ -98,9 +137,12 @@ def _parts(messages: Any, path: str) -> tuple[Any, list[str]]:
 class TallwrightSpanProcessor(SpanProcessor):
     """Hands a :class:`~tallwright_cloud.Tallwright` client the GenAI spans that end. Best effort only.
 
-    Use :func:`install`, which refuses a sampler that can drop a span. Each event goes to
-    ``client.submit``; a failure is logged by its type, never with content, and the span goes on to every
-    other processor. ``actor_authority`` names the role or rule the actions run under, never a person.
+    Use :func:`install`, which refuses a sampler that can drop a span. ``on_end`` queues what a span's
+    records are made of and returns; one thread of the processor's own hands each event to
+    ``client.submit``, in the order the spans ended. A failure is logged by its type, never with content,
+    and the next span is recorded all the same. ``actor_authority`` names the role or rule the actions run
+    under, never a person. Call :meth:`force_flush` at the end of a run, or shut the provider down: both
+    wait for the queue, then for the client.
     """
 
     def __init__(
@@ -109,38 +151,123 @@ class TallwrightSpanProcessor(SpanProcessor):
         self._client = client
         self._authority = actor_authority
         self._keys = redact_keys
+        self._size = QUEUE_SIZE
+        self._empty()
+
+    def _empty(self) -> None:
+        """An empty queue and no thread yet: at the start, and in the child of a fork, whose parent's queue
+        and thread are the parent's to finish (and a lock a parent's thread held at the fork is never let go)."""
+        self._pid = os.getpid()
+        self._lock = threading.Condition()
+        self._queue: deque[_Ended] = deque()
+        #: Spans ever queued, and of those, the ones the thread is done with: a flush waits for the second to
+        #: reach what the first was when it began. One thread takes them in order, so the count is exact.
+        self._taken = 0
+        self._done = 0
+        self._thread: threading.Thread | None = None
+        self._shut = False
+
+    def _forked(self) -> None:
+        if self._pid != os.getpid():
+            self._empty()
 
     def on_start(self, span: Span, parent_context: Context | None = None) -> None:
         """Nothing: the attributes an event is made of are set while the span runs."""
 
     def on_end(self, span: ReadableSpan) -> None:
+        """Copies what the span's records are made of and queues it, on the caller's thread; nothing more."""
         attributes = dict(span.attributes or {})
         operation = attributes.get("gen_ai.operation.name")
-        try:
-            if operation == "execute_tool":
-                self._tool(span, attributes)
-            elif operation in INFERENCE:
-                self._inference(span, attributes)
-        except Exception as failed:  # noqa: BLE001 - best effort must not break the tracing pipeline
-            LOG.warning("a %s span was not recorded: %s (best effort)", operation, type(failed).__name__)
+        if operation != "execute_tool" and operation not in INFERENCE:
+            return
+        ended = _Ended(span.name, attributes, span.start_time, span.end_time, _where(span))
+        self._forked()
+        with self._lock:
+            full = len(self._queue) >= self._size
+            if not full:
+                self._queue.append(ended)
+                self._taken += 1
+                self._ensure()
+                self._lock.notify_all()
+        if full:
+            LOG.warning(
+                "a %s span was not recorded: %d spans wait to be recorded already (best effort)", operation, self._size
+            )
 
     def shutdown(self) -> None:
-        """Nothing of its own: the client's sending is the client's."""
+        """:meth:`force_flush` for up to ``SHUTDOWN_TIMEOUT`` seconds; the client is flushed, never closed.
+
+        The thread ends once the queue is empty. A span that ends afterwards is still recorded: the thread
+        starts again for it. What was still queued when the time ran out is recorded while the process
+        lives, and the logger is told how much that was.
+        """
+        deadline = time.monotonic() + SHUTDOWN_TIMEOUT
+        drained = self._drain(deadline)
+        with self._lock:
+            self._shut = True
+            waiting = len(self._queue)
+            self._lock.notify_all()
+        if not drained:
+            LOG.warning("%d span(s) were still waiting to be recorded when shutdown ended (best effort)", waiting)
+        self._client.flush(max(0.0, deadline - time.monotonic()))
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:
-        """Waits for what was submitted (``client.flush``); whether nothing is left to send."""
-        return self._client.flush(timeout_millis / 1000).complete
+        """Waits for the spans that ended before it to be handed to the client, then for the client to send
+        them (``client.flush``); whether both were done within ``timeout_millis``."""
+        deadline = time.monotonic() + timeout_millis / 1000
+        drained = self._drain(deadline)
+        return self._client.flush(max(0.0, deadline - time.monotonic())).complete and drained
+
+    # -- the queue and its thread ---------------------------------------------------------------
+
+    def _ensure(self) -> None:
+        """A thread to take the queue, started when there is none; called with the lock held."""
+        if self._thread is None or not self._thread.is_alive():
+            self._thread = threading.Thread(target=self._run, name="tallwright-otel", daemon=True)
+            self._thread.start()
+
+    def _drain(self, deadline: float) -> bool:
+        """Wait until the thread is done with every span queued before now; whether it was by ``deadline``."""
+        self._forked()
+        with self._lock:
+            target = self._taken
+            if self._queue:
+                self._ensure()
+            while self._done < target:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                self._lock.wait(remaining)
+            return True
+
+    def _run(self) -> None:
+        while True:
+            with self._lock:
+                while not self._queue:
+                    if self._shut:
+                        if self._thread is threading.current_thread():
+                            self._thread = None
+                        return
+                    self._lock.wait()
+                ended = self._queue.popleft()
+            operation = ended.attributes.get("gen_ai.operation.name")
+            try:
+                if operation == "execute_tool":
+                    self._tool(ended)
+                else:
+                    self._inference(ended)
+            except Exception as failed:  # noqa: BLE001 - best effort must not end the thread or the tracing
+                LOG.warning("a %s span was not recorded: %s (best effort)", operation, type(failed).__name__)
+            finally:
+                with self._lock:
+                    self._done += 1
+                    self._lock.notify_all()
 
     # -- the two kinds of span ------------------------------------------------------------------
 
-    def _where(self, span: ReadableSpan) -> dict[str, str | None]:
-        context = span.get_span_context()
-        if context is None:
-            return {"trace_id": None, "span_id": None}
-        return {"trace_id": format(context.trace_id, "032x"), "span_id": format(context.span_id, "016x")}
-
-    def _tool(self, span: ReadableSpan, attributes: dict[str, Any]) -> None:
-        name = str(attributes.get("gen_ai.tool.name") or span.name)
+    def _tool(self, ended: _Ended) -> None:
+        attributes = ended.attributes
+        name = str(attributes.get("gen_ai.tool.name") or ended.name)
         call = attributes.get("gen_ai.tool.call.id")
         absent = [a for a in ("gen_ai.tool.call.arguments", "gen_ai.tool.call.result") if a not in attributes]
         args, withheld = scrub(_value(attributes.get("gen_ai.tool.call.arguments")), self._keys)
@@ -152,11 +279,11 @@ class TallwrightSpanProcessor(SpanProcessor):
                 "arguments": args,
                 "withheld_argument_keys": sorted(set(withheld)),
                 "absent": [a for a in absent if a.endswith("arguments")],
-                "span": self._where(span),
+                "span": ended.where,
             },
             action_type=name,
             actor_authority=self._authority,
-            timestamp=_when(span.start_time),
+            timestamp=_when(ended.start_time),
         )
         error = attributes.get("error.type")
         if error is not None:
@@ -170,9 +297,10 @@ class TallwrightSpanProcessor(SpanProcessor):
                 "withheld_result_keys": sorted(set(taken)),
                 "absent": [a for a in absent if a.endswith("result")],
             }
-        self._client.submit({**outcome, "span": self._where(span)}, timestamp=_when(span.end_time))
+        self._client.submit({**outcome, "span": ended.where}, timestamp=_when(ended.end_time))
 
-    def _inference(self, span: ReadableSpan, attributes: dict[str, Any]) -> None:
+    def _inference(self, ended: _Ended) -> None:
+        attributes = ended.attributes
         wanted = ("gen_ai.system_instructions", "gen_ai.input.messages")
         messages, omitted = _parts(_value(attributes.get("gen_ai.input.messages")), "input_messages")
         instructions, dropped = _parts(_value(attributes.get("gen_ai.system_instructions")), "system_instructions")
@@ -186,9 +314,9 @@ class TallwrightSpanProcessor(SpanProcessor):
                 "withheld_argument_keys": sorted(set(withheld)),
                 "omitted_parts": omitted + dropped,
                 "absent": [a for a in wanted if a not in attributes],
-                "span": self._where(span),
+                "span": ended.where,
             },
-            timestamp=_when(span.start_time),
+            timestamp=_when(ended.start_time),
         )
 
 
@@ -204,6 +332,10 @@ def install(
     Only ``ALWAYS_ON`` is taken. The SDK's default, a parent-based sampler, follows an unsampled parent
     from another service and drops the span; a ratio sampler drops spans by design. A dropped span never
     reaches a processor, so it would be an action recorded nowhere, with nothing to show it is missing.
+
+    At the end of a run call the processor's ``force_flush()``, or ``provider.shutdown()``: the records are
+    made on the processor's own thread, so ``client.flush()`` alone can return before the last of them
+    reached the client.
     """
     if provider.sampler is not ALWAYS_ON:
         raise SamplerDropsSpans(

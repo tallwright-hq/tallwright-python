@@ -25,6 +25,9 @@ did not confirm: for an action that must not run unrecorded. :meth:`Tallwright.s
 step 4, and a background :class:`~tallwright_cloud.sender.Sender` does 5 and 6: for an agent that must
 not wait on the network, a voice agent in the middle of a sentence above all. Both commit, write and
 read the door's answer through the same code, so they cannot come to two conclusions about one answer.
+A capture is sent behind what the same client submitted before it (``Sender.wait_for_earlier``): the door
+places and stamps a record when it takes it, and an adapter that submits the context and captures the
+action must not find the action standing first.
 
 **What a Capture is, and what it is not.** The door's confirmation that it holds a record committing
 to this address at this leaf of its log — a confirmation, not a proof, in the door's own words. No
@@ -400,6 +403,10 @@ class Tallwright:
     ) -> Capture:
         name, payload_hash, line, where = self._kept(committed, action_type, actor_authority, record_id, timestamp)
         del committed
+        if self._sender is not None:
+            # Behind what this client submitted before: the door places and stamps a record when it takes it,
+            # so a capture that overtook the sender would stand before the context it was made after.
+            self._sender.wait_for_earlier(self, self._timeout)
         return self._send(name, payload_hash, line, where, fresh=True)
 
     def submit(
