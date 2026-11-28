@@ -153,7 +153,7 @@
       "version": "0.1.4"
     },
     {
-      "bom-ref": "tallwright-cloud==1.0.0rc2",
+      "bom-ref": "tallwright-cloud==1.0.0rc3",
       "description": "Tallwright - Cloud Proof from Python: the content stays with you, a salted address is recorded",
       "externalReferences": [
         {
@@ -186,9 +186,9 @@
         }
       ],
       "name": "tallwright-cloud",
-      "purl": "pkg:pypi/tallwright-cloud@1.0.0rc2",
+      "purl": "pkg:pypi/tallwright-cloud@1.0.0rc3",
       "type": "library",
-      "version": "1.0.0rc2"
+      "version": "1.0.0rc3"
     },
     {
       "bom-ref": "tallwright-core==0.1.1",
@@ -317,7 +317,7 @@
     },
     {
       "dependsOn": [
-        "tallwright-cloud==1.0.0rc2",
+        "tallwright-cloud==1.0.0rc3",
         "tallwright-core==0.1.1"
       ],
       "ref": "root-component"
@@ -326,7 +326,7 @@
       "dependsOn": [
         "tallwright-core==0.1.1"
       ],
-      "ref": "tallwright-cloud==1.0.0rc2"
+      "ref": "tallwright-cloud==1.0.0rc3"
     },
     {
       "dependsOn": [

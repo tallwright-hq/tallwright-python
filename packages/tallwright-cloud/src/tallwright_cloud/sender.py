@@ -80,8 +80,8 @@ class _Lane:
     not_before: float = 0.0
     wait: float = 0.0
     stopped: str | None = None
-    #: How many of its records are with the door right now.
-    inflight: int = 0
+    #: Its records with the door right now.
+    sending: tuple[str, ...] = ()
 
 
 class Sender:
@@ -143,7 +143,7 @@ class Sender:
         self._forked()
         with self._lock:
             lane = self._lanes.get(id(client))
-            return len(lane.queue) + lane.inflight if lane else 0
+            return len(lane.queue) + len(lane.sending) if lane else 0
 
     def stopped(self, client: Tallwright) -> str | None:
         self._forked()
@@ -161,7 +161,7 @@ class Sender:
         with self._lock:
             while True:
                 lanes = [lane for key, lane in self._lanes.items() if client is None or key == id(client)]
-                left = sum(len(lane.queue) + lane.inflight for lane in lanes if lane.stopped is None)
+                left = sum(len(lane.queue) + len(lane.sending) for lane in lanes if lane.stopped is None)
                 if left == 0 or self._closed:
                     break
                 remaining = None if deadline is None else deadline - _clock()
@@ -170,6 +170,26 @@ class Sender:
                 self._lock.wait(remaining if remaining is not None else 1.0)
             stopped = tuple(sorted(lane.stopped for lane in lanes if lane.stopped))
             return Flushed(left, stopped)
+
+    def wait_for_earlier(self, client: Tallwright, timeout: float | None) -> None:
+        """Wait until the records ``client`` has queued or with the door now are confirmed, refused or stopped.
+
+        For ``Tallwright.capture``, which sends its own line: sent after them, it is placed and stamped after
+        them, as it was made after them. It does not wait while the door decides nothing: not once an answer
+        for ``client`` decided nothing (it waits to send again), nor once the sender was closed or
+        ``timeout`` passed. A stopped client has nothing queued.
+        """
+        self._forked()
+        deadline = None if timeout is None else _clock() + timeout
+        with self._lock:
+            lane = self._lanes.get(id(client))
+            earlier = set() if lane is None else {*lane.queue, *lane.sending}
+            while lane is not None and not lane.wait and not self._closed:
+                earlier &= {*lane.queue, *lane.sending}
+                remaining = None if deadline is None else deadline - _clock()
+                if not earlier or (remaining is not None and remaining <= 0):
+                    return
+                self._lock.wait(remaining if remaining is not None else 1.0)
 
     def close(self, timeout: float | None = 10.0) -> Flushed:
         """Flush for up to ``timeout``, then end the thread: once this returns, nothing more is sent."""
@@ -222,7 +242,7 @@ class Sender:
                     self._lock.wait(self._sleep_for())
                     picked = self._next()
                 lane, batch = picked
-                lane.inflight = len(batch)
+                lane.sending = tuple(batch)
             try:
                 again, stop = lane.client._deliver_batch(batch, self.batch_bytes)
             except Exception as failed:  # noqa: BLE001 - the thread outlives any one batch
@@ -230,7 +250,7 @@ class Sender:
                 again, stop = batch, None
                 del failed
             with self._lock:
-                lane.inflight = 0
+                lane.sending = ()
                 if stop is not None:
                     lane.stopped = stop
                     lane.queue.clear()

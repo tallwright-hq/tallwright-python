@@ -65,6 +65,7 @@ commits to, once a witness has covered it and the exhibit is checked with the di
 | SDK-SND-7 | 401, 403 and a redirect stop sending for that client; its records stay pending and are reported. Other failures are tried again, each client backed off on its own: the wait doubles from half a second to a minute, give or take a fifth so that clients do not send at once, so at most 72 seconds between attempts. |
 | SDK-SND-8 | Every request has a timeout, and no answer is read past 1 MiB. |
 | SDK-SND-9 | An answer about several lines that is not a receipt for each is never guessed at: the lines are sent one by one. |
+| SDK-SND-10 | `capture` sends its line once the records the same client submitted before it are confirmed, refused or stopped, so the door places and stamps them first. It waits no longer than the client's `timeout`, and not at all while those records wait to be sent again or the sender is closed. |
 
 ### Many Environments — `SDK-TEN`
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## tallwright-cloud 1.0.0rc3, tallwright-otel 0.1.1
+
+`pip install tallwright-cloud==1.0.0rc3`, and `pip install tallwright-otel` for 0.1.1. The core and the
+other three integrations are unchanged: `tallwright-core` 0.1.1, `tallwright-langgraph`, `tallwright-mcp`
+and `tallwright-openai-agents` 0.1.0.
+
+- `tallwright-otel` 0.1.1: the span processor no longer makes records on the thread a span ends on, which
+  is often the agent's event loop. `on_end` queues what a span's records are made of, and one thread of
+  the processor's own makes them, in the order the spans ended. At the end of a run call
+  `processor.force_flush()`, or `provider.shutdown()`: `client.flush()` alone can return before the last
+  records reached the client. A span that ends while 2048 wait already is not recorded, and a warning
+  says so.
+- `tallwright-cloud`: `capture` sends its line after what the same client submitted before it, so the
+  door places and stamps the context an action followed before the action. It waits no longer than the
+  client's `timeout`, and not while the door decides nothing. Before, a framework adapter in fail-closed
+  mode could see its action held before the context it followed.
+
 ## tallwright-cloud 1.0.0rc2, tallwright-core 0.1.1, and the four integrations 0.1.0
 
 The first release of the framework integrations, listed under "Integrations" in the README: each is
