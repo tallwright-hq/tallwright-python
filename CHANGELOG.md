@@ -1,5 +1,19 @@
 # Changelog
 
+## tallwright-cloud 1.0.0rc4, the four integrations
+
+`pip install tallwright-cloud==1.0.0rc4`; `tallwright-langgraph`, `tallwright-mcp` and
+`tallwright-openai-agents` 0.1.1 and `tallwright-otel` 0.1.2, each installed by its name. `tallwright-core`
+0.1.1 is unchanged.
+
+- `tallwright-cloud`: `Tallwright` reads the ingest address from `TALLWRIGHT_INGEST` and the key from
+  `TALLWRIGHT_KEY` when they are not passed, the two settings the backoffice's setup gives, so a client is
+  `Tallwright(evidence="./tallwright-evidence")`. A setting that is not there is refused, naming it,
+  before anything is written; what is passed still wins. The evidence is never read from the environment
+  and never defaulted: where the salts are kept stays in the code, in sight.
+- The four integrations: their READMEs make the client that way, and they require
+  `tallwright-cloud>=1.0.0rc4`. Their code is unchanged.
+
 ## tallwright-cloud 1.0.0rc3, tallwright-otel 0.1.1
 
 `pip install tallwright-cloud==1.0.0rc3`, and `pip install tallwright-otel` for 0.1.1. The core and the

@@ -101,6 +101,7 @@ commits to, once a witness has covered it and the exhibit is checked with the di
 | SDK-API-2 | Depends on `tallwright-core`, and through it on `pydantic` 2 and `rfc8785`, and otherwise on the standard library; a bucket is reached through the integrator's own S3 client. |
 | SDK-API-3 | `acapture` and `asubmit` keep an event loop free. |
 | SDK-API-4 | The exhibit of a record is filed only beside the record this evidence sent, only if it says what the line said and, where a receipt was kept, sits where the receipt said. |
+| SDK-API-5 | `Tallwright` reads the ingest address from `TALLWRIGHT_INGEST` and the key from `TALLWRIGHT_KEY` when they are not passed; one that is not there is refused, naming the variable, before anything is written. What is passed wins. The evidence is never read from anywhere and never defaulted: the caller names it. |
 
 ---
 
@@ -161,6 +162,7 @@ tells it to; "real door" is Tallwright's recording door writing a real archive.
 | `mypy --strict` over the package; the public names exported | API-1 |
 | Installed from its wheel, offline, into a fresh environment with nothing but `tallwright-core` and what it requires, and recording against a real door | API-2 |
 | `acapture` and `asubmit` from a running event loop | API-3 |
+| A client made from the two settings alone records against a fake door; a missing setting is named and nothing is written; no evidence is refused | API-5 |
 | Linux, Windows and macOS; Python 3.11 to 3.13 (the CI matrix) | API-1 |
 
 ### 2.6 Outside this package, and not yet run

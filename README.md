@@ -59,7 +59,7 @@ the log and runs the witness, and nothing here claims they are independent of ea
 ## Installation
 
 ```bash
-pip install tallwright-cloud==1.0.0rc3
+pip install tallwright-cloud==1.0.0rc4
 ```
 
 Python 3.11, 3.12 or 3.13. This is a release candidate: pin the version as shown. The SDK requires
@@ -81,10 +81,9 @@ export TALLWRIGHT_KEY='<the key of the Environment>'
 ```
 
 ```python
-import os
 from tallwright_cloud import Tallwright
 
-client = Tallwright(os.environ["TALLWRIGHT_INGEST"], os.environ["TALLWRIGHT_KEY"], "./tallwright-evidence")
+client = Tallwright(evidence="./tallwright-evidence")  # reads TALLWRIGHT_INGEST and TALLWRIGHT_KEY
 captured = client.capture("Refund of 120 EUR approved for ticket 8812", action_type="refund.approved")
 print(captured.record_id, captured.receipt.status, captured.receipt.leaf_index)
 ```

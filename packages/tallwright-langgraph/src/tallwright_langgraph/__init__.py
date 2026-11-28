@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:  # pragma: no cover - names for the type checker only
     from .middleware import TallwrightMiddleware
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 __all__ = ["TallwrightMiddleware"]
 
