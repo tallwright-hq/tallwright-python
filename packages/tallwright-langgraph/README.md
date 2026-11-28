@@ -12,13 +12,11 @@ the evidence, sending, sending again and the receipt are the SDK's
 ## Use it
 
 ```python
-import os
-
 from langchain.agents import create_agent
 from tallwright_cloud import Tallwright
 from tallwright_langgraph import TallwrightMiddleware
 
-client = Tallwright(os.environ["TALLWRIGHT_INGEST"], os.environ["TALLWRIGHT_KEY"], "./tallwright-evidence")
+client = Tallwright(evidence="./tallwright-evidence")  # reads TALLWRIGHT_INGEST and TALLWRIGHT_KEY
 agent = create_agent(model, tools, middleware=[TallwrightMiddleware(client)])  # last in the list
 
 agent.invoke({"messages": [{"role": "user", "content": "Refund ticket 8812"}]})

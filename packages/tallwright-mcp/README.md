@@ -12,13 +12,11 @@ nothing to your dependencies.
 ## Use it
 
 ```python
-import os
-
 from mcp import ClientSession
 from tallwright_cloud import Tallwright
 from tallwright_mcp import instrument
 
-client = Tallwright(os.environ["TALLWRIGHT_INGEST"], os.environ["TALLWRIGHT_KEY"], "./tallwright-evidence")
+client = Tallwright(evidence="./tallwright-evidence")  # reads TALLWRIGHT_INGEST and TALLWRIGHT_KEY
 
 async with ClientSession(read, write) as session:
     await session.initialize()

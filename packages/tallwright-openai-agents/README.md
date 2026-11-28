@@ -12,13 +12,11 @@ the evidence, sending, sending again and the receipt are the SDK's
 ## Use it
 
 ```python
-import os
-
 from agents import Agent, Runner
 from tallwright_cloud import Tallwright
 from tallwright_openai_agents import TallwrightHooks
 
-client = Tallwright(os.environ["TALLWRIGHT_INGEST"], os.environ["TALLWRIGHT_KEY"], "./tallwright-evidence")
+client = Tallwright(evidence="./tallwright-evidence")  # reads TALLWRIGHT_INGEST and TALLWRIGHT_KEY
 agent = Agent(name="Refunds", instructions="Refund what policy allows.", tools=[refund])
 
 result = await Runner.run(agent, "Refund ticket 8812", hooks=TallwrightHooks(client))

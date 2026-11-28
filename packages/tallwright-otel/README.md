@@ -12,15 +12,13 @@ the client an event and what content to hand it, and nothing else
 ## Use it
 
 ```python
-import os
-
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 from tallwright_cloud import Tallwright
 from tallwright_otel import install
 
-client = Tallwright(os.environ["TALLWRIGHT_INGEST"], os.environ["TALLWRIGHT_KEY"], "./tallwright-evidence")
+client = Tallwright(evidence="./tallwright-evidence")  # reads TALLWRIGHT_INGEST and TALLWRIGHT_KEY
 provider = TracerProvider(sampler=ALWAYS_ON)
 processor = install(provider, client)
 trace.set_tracer_provider(provider)
@@ -48,8 +46,6 @@ LiveKit Cloud makes for itself, and then nothing reaches this processor.
 
 ```python
 import asyncio
-import os
-
 from livekit.agents import JobContext
 from livekit.agents.telemetry import set_tracer_provider
 from opentelemetry.sdk.trace import TracerProvider
@@ -59,7 +55,7 @@ from tallwright_otel import install
 
 
 async def entrypoint(ctx: JobContext) -> None:
-    client = Tallwright(os.environ["TALLWRIGHT_INGEST"], os.environ["TALLWRIGHT_KEY"], "./tallwright-evidence")
+    client = Tallwright(evidence="./tallwright-evidence")  # reads TALLWRIGHT_INGEST and TALLWRIGHT_KEY
     provider = TracerProvider(sampler=ALWAYS_ON)
     processor = install(provider, client)
     set_tracer_provider(provider, allow_pii=True)

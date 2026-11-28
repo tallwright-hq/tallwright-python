@@ -8,18 +8,21 @@ a salt or a hash of your own beside it, because a second implementation of the e
 court would then be asked to trust. What the package promises, and the test that holds each promise,
 is in [its specification](https://docs.tallwright.com/python/guarantees).
 
-```python
-import os
+```bash
+export TALLWRIGHT_INGEST='<the ingest address your backoffice shows>'
+export TALLWRIGHT_KEY='<the key of the Environment, shown once: keep it a secret>'
+```
 
+```python
 from tallwright_cloud import Tallwright
 
-client = Tallwright(
-    "https://ingest.tallwright.com/<your book>",   # the ingest address your backoffice shows
-    os.environ["TALLWRIGHT_KEY"],                  # the environment's key, shown once; keep it a secret
-    "./tallwright-evidence",                       # where the pairs that open your records are kept
-)
+client = Tallwright(evidence="./tallwright-evidence")  # where the pairs that open your records are kept
 client.submit({"slot": "2026-11-03T09:00", "service": "haircut"}, action_type="appointment.booked")
 ```
+
+`TALLWRIGHT_INGEST` and `TALLWRIGHT_KEY` are read from the environment when they are not passed
+(`Tallwright(url, key, evidence=...)` still takes them). The evidence is always yours to name: put it on a
+volume or in a bucket that outlives the process.
 
 ## Two ways to record
 

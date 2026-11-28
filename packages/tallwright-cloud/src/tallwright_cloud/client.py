@@ -210,6 +210,15 @@ def _clear(name: str, value: object) -> str | None:
     return value
 
 
+def _setting(name: str, missing: str) -> str:
+    """A setting the backoffice's setup gives for ``.env``, from this process's environment; refused, naming
+    the variable, when it is not there, so a client is never made against nothing."""
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise ValueError(missing)
+    return value
+
+
 def _not_an_account_key(key: transport.Key, wanted: str) -> transport.Key:
     """``key``, unless it is an account key. Called once the caller's frame no longer holds the key."""
     if key.reveal().startswith(_ACCOUNT_KEY):
@@ -284,6 +293,12 @@ class Tallwright:
     :class:`~tallwright_cloud.store.S3Evidence`. It is required, because a salt kept only in memory is
     lost with the process, and a record whose salt is lost can never be opened again.
 
+    ``url`` and ``key`` not passed are read from ``TALLWRIGHT_INGEST`` and ``TALLWRIGHT_KEY``, the two
+    lines the backoffice's setup gives for ``.env`` (the settings the command line reads too), so a client
+    is ``Tallwright(evidence="./tallwright-evidence")``. The evidence is never read from anywhere: where
+    the salts are kept is a decision that has to be in sight, because a directory that ends with its
+    container ends every record it opens.
+
     ``on_problem`` is called, from the sending thread, with every problem background sending meets:
     a record the door refused, a key it does not hold, an answer that decided nothing, a store that
     could not be read. It is told once per streak, not once per attempt, and the ``tallwright_cloud``
@@ -294,14 +309,24 @@ class Tallwright:
 
     def __init__(
         self,
-        url: str,
-        key: str,
-        evidence: str | os.PathLike[str] | EvidenceStore,
+        url: str | None = None,
+        key: str | None = None,
+        evidence: str | os.PathLike[str] | EvidenceStore | None = None,
         *,
         timeout: float = 30.0,
         on_problem: Problem | None = None,
         sender: Sender | None = None,
     ) -> None:
+        if evidence is None:
+            raise TypeError(
+                "Tallwright needs evidence=: a directory that outlives the process, such as "
+                '"./tallwright-evidence" on a volume, or an S3Evidence. The salts are kept there, and a record '
+                "whose salt is lost can never be opened again"
+            )
+        if url is None:
+            url = _setting("TALLWRIGHT_INGEST", "no ingest address: pass url, or set TALLWRIGHT_INGEST")
+        if key is None:
+            key = _setting("TALLWRIGHT_KEY", "no key: pass key, or set TALLWRIGHT_KEY")
         held = transport.Key(key)
         del key  # from here on no frame of this client holds the key, only its Key, whose repr is its face
         self._key = _not_an_account_key(held, "the archive key of the Environment it records into")
