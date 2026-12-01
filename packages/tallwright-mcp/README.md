@@ -11,25 +11,34 @@ nothing to your dependencies.
 
 ## Use it
 
-```python
-from mcp import ClientSession
-from tallwright_cloud import Tallwright
-from tallwright_mcp import instrument
+```bash
+pip install tallwright-mcp
+```
 
-client = Tallwright(evidence="./tallwright-evidence")  # reads TALLWRIGHT_INGEST and TALLWRIGHT_KEY
+```python
+import tallwright_cloud as tallwright
+tallwright.init()  # at the start of your program, before your agent framework is imported; reads TALLWRIGHT_KEY
+
+from mcp import ClientSession
 
 async with ClientSession(read, write) as session:
     await session.initialize()
-    instrument(session, client=client, server="payments")
     await session.call_tool("refund", {"ticket": "8812"})
 
-client.flush()  # at the end of a run: wait for what was sent in the background
+tallwright.flush()  # before the program ends: wait for what is still being sent
 ```
 
-The ingest address and the key are the ones the backoffice shows for an Environment, as in the
-[quickstart](https://docs.tallwright.com/quickstart). `instrument` rebinds `call_tool` on the session
-itself, so every holder of the session records, not only the reference you passed; instrumenting twice
-changes nothing, and an object with no `call_tool` is refused rather than handed back unrecorded.
+`TALLWRIGHT_KEY` is your account's recording key, as in the
+[quickstart](https://docs.tallwright.com/quickstart). `init()` finds the MCP SDK and this package, and
+every `ClientSession` from then on is instrumented when `initialize()` returns, under the name the server
+gives itself (`mcp` when it gives none), with `tallwright.recorder`, the current customer's client: each
+call is recorded with the client of the customer it is made for. Instrumenting rebinds `call_tool` on the
+session itself, so every holder of the session records, not only the reference you passed.
+
+The explicit form still works, with `init(integrations=False)`:
+`instrument(session, client=tallwright.recorder, server="payments")`, right after `initialize()`.
+Instrumenting twice changes nothing, so a session `init()` instrumented already keeps what it was given,
+and an object with no `call_tool` is refused rather than handed back unrecorded.
 
 ## What becomes a record
 
@@ -48,13 +57,25 @@ and sends in the background. A capture that fails is logged by its type, never w
 goes on, and the record stays in `client.pending()` until it is sent again.
 
 ```python
-instrument(session, client=client, server="payments", fail_closed=True, actor_authority="role:payments-agent")
+instrument(session, client=tallwright.recorder, server="payments", fail_closed=True, actor_authority="role:payments-agent")
 ```
 
 With `fail_closed=True`, each call is handed to `client.capture` before it is made, and a capture
-Tallwright did not confirm raises before the tool is called. `actor_authority` names the role or rule
-the calls run under, never a person. A vendor with many end customers instruments each customer's
-session with that customer's client (`Environments.client`).
+Tallwright did not confirm raises before the tool is called. It is the explicit form, so it needs
+`init(integrations=False)`: `init()` instruments a session best effort when `initialize()` returns.
+`actor_authority` names the role or rule the calls run under, never a person.
+
+## Many end customers
+
+```python
+with tallwright.customer("4711"):  # your own id for the end customer
+    await session.call_tool("refund", {"ticket": "8812"})
+```
+
+A call made inside the block is recorded for that customer, under the one recording key, into an
+Environment of its own, made on its first record ([many end customers](https://docs.tallwright.com/rollout)).
+When your own system holds a key per customer, instrument each customer's session with that customer's
+client (`Environments.client`), with no `init()` or with `init(integrations=False)`.
 
 ## What is outside the record
 

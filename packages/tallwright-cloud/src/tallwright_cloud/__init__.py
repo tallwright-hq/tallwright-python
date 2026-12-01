@@ -14,6 +14,8 @@ kept in the caller's evidence store, in the form the public verifier reads. What
 receipt — a confirmation, not a proof; the proof is the exhibit made once a witness has seen the log,
 checked with the disclosure kept here.
 
+- :func:`init` sets up recording with one key, and :func:`customer` names the end customer a record is
+  for; each gets its own Environment, made on first use (``hub.py``, ``onekey.py``);
 - :class:`Tallwright` records into one Environment: ``capture`` waits for the receipt, ``submit``
   only for the evidence (``client.py``, ``sender.py``);
 - :class:`Environments` gives each end customer its own client, evidence and key (``environments.py``);
@@ -31,6 +33,8 @@ from __future__ import annotations
 from .account import Account, AccountError, Environment, EnvironmentExists, Made, Secret
 from .client import Capture, Exhibits, Status, Tallwright
 from .environments import Environments
+from .hub import capture, close, current, customer, flush, init, integrations, recorder, set_customer, submit
+from .onekey import Customers
 from .errors import (
     AccountClosed,
     EvidenceError,
@@ -50,9 +54,20 @@ from .receipt import Receipt
 from .sender import Flushed
 from .store import EvidenceStore, LocalEvidence, S3Evidence
 
-__version__ = "1.0.0rc4"
+__version__ = "1.0.0rc5"
 
 __all__ = [
+    "init",
+    "customer",
+    "set_customer",
+    "submit",
+    "capture",
+    "flush",
+    "close",
+    "current",
+    "recorder",
+    "integrations",
+    "Customers",
     "Tallwright",
     "Environments",
     "Exhibits",

@@ -29,7 +29,7 @@ from collections.abc import Callable
 from types import TracebackType
 from typing import Self
 
-from .client import Problem, Tallwright
+from .client import Problem, Provision, Tallwright
 from .errors import EvidenceError
 from .ids import checked_ref
 from .sender import Flushed, Sender
@@ -52,8 +52,10 @@ class Environments:
         *,
         timeout: float = 30.0,
         on_problem: Problem | None = None,
+        provision_for: Callable[[str], Provision] | None = None,
     ) -> None:
         self.url = url
+        self._provision_for = provision_for
         self._key_for = key_for
         try:
             self._store = store_of(evidence)
@@ -96,6 +98,7 @@ class Environments:
                     timeout=self._timeout,
                     on_problem=self._on_problem,
                     sender=self._sender,
+                    provision=None if self._provision_for is None else self._provision_for(ref),
                 )
                 self._clients[ref] = made
             return made

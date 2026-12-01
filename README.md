@@ -19,8 +19,9 @@ builds on, [`tallwright-core`](packages/tallwright-core), and the framework inte
 ## Integrations
 
 Each is a thin adapter on the SDK: it decides when to hand the client an event and what content to
-hand it, and nothing else ([the adapter contract](https://docs.tallwright.com/adapters)). Each one's
-README says how to add it and what stays outside the record.
+hand it, and nothing else ([the adapter contract](https://docs.tallwright.com/adapters)). Installed
+beside its framework, it is turned on by `tallwright.init()`, and the agent code keeps no line of its
+own. Each one's README says what it records and what stays outside the record.
 
 - [`tallwright-langgraph`](packages/tallwright-langgraph): LangChain and LangGraph v1, as one middleware.
 - [`tallwright-mcp`](packages/tallwright-mcp): MCP tool calls, by wrapping the client session.
@@ -38,9 +39,11 @@ README says how to add it and what stays outside the record.
   overwritten.
 - **Loses no record quietly.** A lost answer is sent again byte for byte, and a record Tallwright
   already holds is never written twice. A record that is never confirmed stays pending, listed by
-  `client.pending()`, until it is sent again.
-- **One Environment per end customer**, each with its own key and its own evidence, all through one
-  sending thread.
+  its client's `pending()`, until it is sent again.
+- **One key, one Environment per end customer.** Your account's recording key records for every
+  end customer; `with tallwright.customer("4711"):` names whose records follow, and each customer
+  gets its own Environment, key and evidence, made on its first record, all through one sending
+  thread.
 - **Takes the exhibit** of a record, with an export key or the one-time link the backoffice gives.
 - **Says what is wrong.** `tallwright-cloud doctor` reports what stands between a machine and
   evidence somebody can check.
@@ -59,7 +62,7 @@ the log and runs the witness, and nothing here claims they are independent of ea
 ## Installation
 
 ```bash
-pip install tallwright-cloud==1.0.0rc4
+pip install tallwright-cloud==1.0.0rc5
 ```
 
 Python 3.11, 3.12 or 3.13. This is a release candidate: pin the version as shown. The SDK requires
@@ -71,31 +74,31 @@ the SDK with it.
 
 ## Quickstart
 
-You need an **Environment** in the Tallwright backoffice at <https://app.tallwright.com>, and its
-two values: the **ingest address**, and the **key**, which is shown once. Keep the key in your
-secret store, out of your code and out of your logs.
+You need a **recording key** from the Tallwright backoffice at <https://app.tallwright.com>, made
+under Settings · Account keys and shown once. Keep it in your secret store, out of your code and out
+of your logs.
 
 ```bash
-export TALLWRIGHT_INGEST='<the ingest address the backoffice shows>'
-export TALLWRIGHT_KEY='<the key of the Environment>'
+export TALLWRIGHT_KEY='<your recording key>'
 ```
 
 ```python
-from tallwright_cloud import Tallwright
+import tallwright_cloud as tallwright
+tallwright.init()  # at the start of your program, before your agent framework is imported; reads TALLWRIGHT_KEY
 
-client = Tallwright(evidence="./tallwright-evidence")  # reads TALLWRIGHT_INGEST and TALLWRIGHT_KEY
-captured = client.capture("Refund of 120 EUR approved for ticket 8812", action_type="refund.approved")
+captured = tallwright.capture("Refund of 120 EUR approved for ticket 8812", action_type="refund.approved")
 print(captured.record_id, captured.receipt.status, captured.receipt.leaf_index)
 ```
 
-`capture` commits to the content, keeps the evidence, sends the line and waits for the receipt.
-`./tallwright-evidence/<record_id>/` now holds `disclosure.json` (your content and its salt),
-`line.json` (what was sent) and `receipt.json` (what came back). That folder is the only copy of
-your content and of the salt that opens the record: keep it the way you keep the records it
-describes.
+`capture` commits to the content, keeps the evidence, sends the line and waits for the receipt. A
+record made outside any `with tallwright.customer(...):` block is for the customer `default`, whose
+Environment its first record made. `./tallwright-evidence/default/<record_id>/` now holds
+`disclosure.json` (your content and its salt), `line.json` (what was sent) and `receipt.json` (what
+came back). That folder is the only copy of your content and of the salt that opens the record: keep
+it the way you keep the records it describes.
 
 The receipt is a confirmation, not yet a proof. Once a witness has covered the record at the next
-anchor run, take its exhibit and check it yourself, offline: steps 2 and 3 of the
+anchor run, take its exhibit and check it yourself, offline: step 5 of the
 [quickstart](https://docs.tallwright.com/quickstart).
 
 ## What stays with you, and what is sent

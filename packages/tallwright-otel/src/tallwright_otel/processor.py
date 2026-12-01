@@ -51,6 +51,7 @@ from opentelemetry.context import Context
 from opentelemetry.sdk.trace import ReadableSpan, Span, SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 from tallwright_cloud import Tallwright
+from tallwright_cloud.hub import resolved
 from tallwright_core.redact import CREDENTIAL_KEYS, scrub
 
 LOG = logging.getLogger("tallwright_otel")
@@ -99,6 +100,10 @@ class _Ended:
     start_time: int | None
     end_time: int | None
     where: dict[str, str | None]
+    #: The client its records go to, decided on the span's own thread: with ``tallwright_cloud.recorder`` that
+    #: is the client of the customer whose call this is (``tallwright_cloud.customer``), which the processor's
+    #: thread could not tell.
+    client: Tallwright
 
 
 def _value(raw: Any) -> Any:
@@ -180,7 +185,12 @@ class TallwrightSpanProcessor(SpanProcessor):
         operation = attributes.get("gen_ai.operation.name")
         if operation != "execute_tool" and operation not in INFERENCE:
             return
-        ended = _Ended(span.name, attributes, span.start_time, span.end_time, _where(span))
+        try:
+            client = resolved(self._client)
+        except Exception as unresolved:  # noqa: BLE001 - best effort must not end the tracing
+            LOG.warning("a %s span was not recorded: %s (best effort)", operation, unresolved)
+            return
+        ended = _Ended(span.name, attributes, span.start_time, span.end_time, _where(span), client)
         self._forked()
         with self._lock:
             full = len(self._queue) >= self._size
@@ -271,7 +281,7 @@ class TallwrightSpanProcessor(SpanProcessor):
         call = attributes.get("gen_ai.tool.call.id")
         absent = [a for a in ("gen_ai.tool.call.arguments", "gen_ai.tool.call.result") if a not in attributes]
         args, withheld = scrub(_value(attributes.get("gen_ai.tool.call.arguments")), self._keys)
-        self._client.submit(
+        ended.client.submit(
             {
                 "tool": name,
                 "tool_call_id": call,
@@ -297,7 +307,7 @@ class TallwrightSpanProcessor(SpanProcessor):
                 "withheld_result_keys": sorted(set(taken)),
                 "absent": [a for a in absent if a.endswith("result")],
             }
-        self._client.submit({**outcome, "span": ended.where}, timestamp=_when(ended.end_time))
+        ended.client.submit({**outcome, "span": ended.where}, timestamp=_when(ended.end_time))
 
     def _inference(self, ended: _Ended) -> None:
         attributes = ended.attributes
@@ -305,7 +315,7 @@ class TallwrightSpanProcessor(SpanProcessor):
         messages, omitted = _parts(_value(attributes.get("gen_ai.input.messages")), "input_messages")
         instructions, dropped = _parts(_value(attributes.get("gen_ai.system_instructions")), "system_instructions")
         messages, withheld = scrub(messages, self._keys)
-        self._client.submit(
+        ended.client.submit(
             {
                 "operation": attributes.get("gen_ai.operation.name"),
                 "model": attributes.get("gen_ai.request.model"),

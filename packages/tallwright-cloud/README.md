@@ -9,38 +9,50 @@ court would then be asked to trust. What the package promises, and the test that
 is in [its specification](https://docs.tallwright.com/python/guarantees).
 
 ```bash
-export TALLWRIGHT_INGEST='<the ingest address your backoffice shows>'
-export TALLWRIGHT_KEY='<the key of the Environment, shown once: keep it a secret>'
+export TALLWRIGHT_KEY='<your recording key, from Settings · Account keys: shown once, keep it a secret>'
 ```
 
 ```python
-from tallwright_cloud import Tallwright
+import tallwright_cloud as tallwright
+tallwright.init()  # at the start of your program, before your agent framework is imported; reads TALLWRIGHT_KEY
 
-client = Tallwright(evidence="./tallwright-evidence")  # where the pairs that open your records are kept
-client.submit({"slot": "2026-11-03T09:00", "service": "haircut"}, action_type="appointment.booked")
+tallwright.submit({"slot": "2026-11-03T09:00", "service": "haircut"}, action_type="appointment.booked")
 ```
 
-`TALLWRIGHT_INGEST` and `TALLWRIGHT_KEY` are read from the environment when they are not passed
-(`Tallwright(url, key, evidence=...)` still takes them). The evidence is always yours to name: put it on a
-volume or in a bucket that outlives the process.
+`TALLWRIGHT_KEY` is your account's recording key (`tw_…`): one key for every end customer of your
+account, each recorded into an Environment of its own ([many end customers](#many-end-customers)).
+The evidence is kept in `./tallwright-evidence` unless `init(evidence=…)` or `TALLWRIGHT_EVIDENCE`
+says otherwise: put it on a volume or in a bucket that outlives the process.
+
+`init()` also turns on every framework integration installed beside it, once per process: with
+`tallwright-langgraph`, `tallwright-openai-agents`, `tallwright-mcp` or `tallwright-otel` installed, the
+framework is recorded and your agent code keeps no line of its own. A framework installed without its
+integration is named in the `tallwright_cloud` log with the line that installs it.
+`tallwright.integrations()` names what was turned on; `init(integrations=False)` turns none on.
+
+`tallwright.submit` and `tallwright.capture` record with the current
+customer's client, `tallwright.current()`, and everything below about `client` is about that client.
+An Environment's own key (`fk_…`) works too, with `TALLWRIGHT_INGEST` set to its ingest address: then
+every record goes to that one Environment. `Tallwright(url, key, evidence)` is a client of one
+Environment, made by hand.
 
 ## Two ways to record
 
 - `client.submit(content, …)` returns once the evidence is safe on your side, and sends in the
   background: several records to a request, in order, the same bytes again for as long as the door's
   answer decides nothing. For an agent that must not wait on the network: a voice agent in the middle
-  of a sentence. `client.flush()` waits for what was submitted; `client.close()` flushes and ends the
-  sending thread; `client.status()` says what is queued and whether sending stopped.
+  of a sentence. `tallwright.flush()` waits for what was submitted; `tallwright.close()` flushes and ends
+  the sending thread; `client.status()` says what is queued and whether sending stopped.
 - `client.capture(content, …)` waits for the door's receipt and raises when it does not come. For an
   action that must not run unrecorded. What the same client submitted before it reaches the door first,
   so the context an action followed is placed and stamped before the action; `capture` waits for that
   no longer than the client's `timeout`, and not while the door decides nothing.
 
-`await client.asubmit(…)` and `await client.acapture(…)` do the same from a coroutine without holding
-up its event loop. Both ways commit, write and read the door's answer through the same code.
+`await tallwright.recorder.asubmit(…)` and `await tallwright.recorder.acapture(…)` do the same from a
+coroutine without holding up its event loop. Both ways commit, write and read the door's answer through the same code.
 
 Problems the background sending meets go to the `tallwright_cloud` logger, and to
-`Tallwright(…, on_problem=callback)`, by type and record name and never with content: once per
+`init(on_problem=callback)`, by type and record name and never with content: once per
 streak of failures, not once per attempt. A key the door does not hold (401), a closed account (403)
 or a redirect stops sending for that client; every record stays pending until a person acts:
 `client.resend_pending()` once the key or the account is right again.
@@ -70,10 +82,10 @@ record can never be opened again, by anybody.
 
   ```python
   import boto3
-  from tallwright_cloud import S3Evidence, Tallwright
+  import tallwright_cloud as tallwright
+  from tallwright_cloud import S3Evidence
 
-  evidence = S3Evidence(boto3.client("s3"), "acme-evidence", prefix="tallwright")
-  client = Tallwright(ingest_url, key, evidence)
+  tallwright.init(evidence=S3Evidence(boto3.client("s3"), "acme-evidence", prefix="tallwright"))
   ```
 
   Every object is created only if absent (`If-None-Match: *`), so nothing is ever replaced; a botocore
@@ -90,8 +102,32 @@ a record that was pending under the old one.
 
 ## Many end customers
 
-One Environment per end customer, each with its own key and its own evidence, all through one
-sending thread:
+One recording key for all of them, and one Environment per end customer, each with its own log and its
+own evidence:
+
+```python
+import tallwright_cloud as tallwright
+tallwright.init()  # at the start of your program, before your agent framework is imported; reads TALLWRIGHT_KEY
+
+with tallwright.customer("4711"):  # your own id for the end customer
+    tallwright.submit({"slot": "09:00"}, action_type="appointment.booked")
+```
+
+Everything recorded inside the block is that customer's, under a key derived for it from the recording
+key (`fk_` and an HMAC-SHA256 of its id under the recording key), so the recording key itself never
+reaches the door. The first record of a customer whose Environment the door does not know yet makes
+it: the client asks the backoffice (`POST /v1/customers`, with the recording key) for that customer's
+Environment, which the backoffice makes with every check a new Environment meets, or opens to the key
+when there is one already, and the record is sent again, the same bytes. A refusal the backoffice
+states, such as your company's details before a fourth Environment, or an Environment of that customer
+you closed, is read as a 401 with its sentence: `capture` raises `Unauthorized`, and in the background
+it is reported and the records stay pending. An answer that decides nothing leaves the record pending. Outside any block, records are for the customer `default`; `tallwright.set_customer(id)`
+names the customer for the rest of a request or task where a block is awkward, and a thread you start
+yourself sees neither. The integrations `init()` turns on record with `tallwright.recorder`, the current
+customer's client, so one serves every customer: run the agent inside the block.
+
+When your own system makes each Environment and holds each one's key, `Environments` gives each
+customer its own client, all through one sending thread:
 
 ```python
 from tallwright_cloud import Environments
@@ -106,8 +142,8 @@ evidence lives beneath its `customer_ref`, which is therefore a folder name ever
 100 of the characters `[a-z0-9._-]`, lower case so that no two customers share a folder on Windows or macOS.
 `account.create` refuses any other before it makes anything.
 
-Environments themselves are made by your system with an account key (`ta_…`, made by an Owner or
-Admin on the Settings screen), never in the process that records:
+Those Environments are made by your system with a provisioning key (`ta_…`, made by an Owner or Admin
+under Settings · Account keys), never in the process that records:
 
 ```python
 from tallwright_cloud import Account
@@ -165,7 +201,8 @@ same address, action, authority and stated time, and no capture tier claimed. Wh
 kept, it must also name the receipt's leaf, record hash and time. `ExhibitNotReady` (409) means the door
 could not build it yet, most often because no witness has covered the record; the link was not used.
 `Exhibits(exhibits_url, export_key, evidence).save(record_id)` takes it with an export key instead,
-kept where the exhibits are wanted and not where the agent runs. Checking the exhibit is the public
+kept where the exhibits are wanted and not where the agent runs; its `evidence` is the folder of the
+record's customer, `./tallwright-evidence/<customer>`. Checking the exhibit is the public
 verifier's job, `evidence-verify`, which this package does not install: the Verifier screen of the
 backoffice says how to get it. Then, offline, in the record's folder:
 `evidence-verify exhibit/evidence.json --policy exhibit/policy.json --disclosure disclosure.json`.
@@ -188,7 +225,9 @@ tallwright-cloud export ID DIR          copy one record's evidence into a folder
 
 The ingest address, the evidence and the key come from `TALLWRIGHT_INGEST`, `TALLWRIGHT_EVIDENCE`
 and `TALLWRIGHT_KEY`. The key is never an argument: an argument is visible to every user of the
-machine. Evidence in a bucket is `s3://bucket/prefix`, read with boto3 when it is installed.
+machine. Evidence in a bucket is `s3://bucket/prefix`, read with boto3 when it is installed. The
+commands work on one Environment's evidence, `./tallwright-evidence/<customer>` for a customer's, and
+where one sends, with that Environment's own key (`fk_…`): they do not take the recording key.
 
 ## Numbered without a hole
 

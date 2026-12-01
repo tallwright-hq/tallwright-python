@@ -389,7 +389,9 @@ def main(
             args[1], ask(f"environments/{args[1]}"), ask(f"environments/{args[1]}/deployment-branch-policies")
         )
     elif question == "release":
-        problems = protection_problems(ask) + release_problems(
+        # The release and its tag are made by release.yml from the record (2026-11-28, the standard way): the
+        # tag ruleset that kept them a person's is off, and the person's approval of each upload is the fence.
+        problems = release_problems(
             args[1], ask(f"releases/tags/{urllib.parse.quote(args[1], safe='')}"), recorded(args[1], root)
         )
     elif question == "sums":

@@ -15,8 +15,9 @@ It does not import the MCP SDK.
 
 from __future__ import annotations
 
+from .automatic import auto
 from .session import NotInstrumentable, instrument
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
-__all__ = ["instrument", "NotInstrumentable"]
+__all__ = ["instrument", "NotInstrumentable", "auto"]

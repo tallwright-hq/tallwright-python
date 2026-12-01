@@ -11,22 +11,30 @@ the evidence, sending, sending again and the receipt are the SDK's
 
 ## Use it
 
-```python
-from agents import Agent, Runner
-from tallwright_cloud import Tallwright
-from tallwright_openai_agents import TallwrightHooks
-
-client = Tallwright(evidence="./tallwright-evidence")  # reads TALLWRIGHT_INGEST and TALLWRIGHT_KEY
-agent = Agent(name="Refunds", instructions="Refund what policy allows.", tools=[refund])
-
-result = await Runner.run(agent, "Refund ticket 8812", hooks=TallwrightHooks(client))
-client.flush()  # at the end of a run: wait for what was sent in the background
+```bash
+pip install tallwright-openai-agents
 ```
 
-The ingest address and the key are the ones the backoffice shows for an Environment, as in the
-[quickstart](https://docs.tallwright.com/quickstart). The hooks never read a key and never choose where
-evidence lives: you build the client, and you hand it over. A run takes one `hooks`; to add your own,
-subclass `TallwrightHooks` and call `super()` in each hook you override.
+```python
+import tallwright_cloud as tallwright
+tallwright.init()  # at the start of your program, before your agent framework is imported; reads TALLWRIGHT_KEY
+
+from agents import Agent, Runner
+
+agent = Agent(name="Refunds", instructions="Refund what policy allows.", tools=[refund])
+result = await Runner.run(agent, "Refund ticket 8812")
+tallwright.flush()  # before the program ends: wait for what is still being sent
+```
+
+`TALLWRIGHT_KEY` is your account's recording key, as in the
+[quickstart](https://docs.tallwright.com/quickstart). `init()` finds the OpenAI Agents SDK and this
+package, and every `Runner.run`, `run_sync` and `run_streamed` from then on is given `TallwrightHooks`.
+A run given hooks of its own keeps them, and ours are called after them, hook by hook. The hooks record
+with `tallwright.recorder`, the current customer's client: they never read a key and never choose where
+evidence lives.
+
+The explicit form still works, and a run given it is left as it is:
+`Runner.run(agent, prompt, hooks=TallwrightHooks(tallwright.recorder))`.
 
 ## What becomes a record
 
@@ -50,25 +58,29 @@ and sends in the background. A capture that fails is logged by its type, never w
 on, and the record stays in `pending()` until it is sent again.
 
 ```python
-TallwrightHooks(client, fail_closed=True, actor_authority="role:payments-agent")
+TallwrightHooks(tallwright.recorder, fail_closed=True, actor_authority="role:payments-agent")
 ```
 
 With `fail_closed=True`, each tool call and handoff is handed to `client.acapture` before it happens, and a
 capture Tallwright did not confirm stops the tool: `Runner.run` raises it, wrapped in the SDK's
-`UserError`. A regulated deployment sets it. `actor_authority` names the role or rule the agent's actions
-run under, never a person.
+`UserError`. A regulated deployment sets it, passing these hooks to the run as `hooks=`, which `init()`
+then leaves as they are. `actor_authority` names the role or rule the agent's actions run under, never
+a person.
 
 ## Many end customers
 
 ```python
-from tallwright_cloud import Environments
-
-environments = Environments(ingest_url, key_for, "./tallwright-evidence")
-hooks = TallwrightHooks(client_for=lambda context: environments.client(context["customer"]))
-await Runner.run(agent, prompt, hooks=hooks, context={"customer": "customer-42"})
+with tallwright.customer("4711"):  # your own id for the end customer
+    await Runner.run(agent, prompt)
 ```
 
-`client_for` is called with the run's context, the object your code passed to `Runner.run`.
+Every model call, tool call and handoff of a run inside the block is recorded for that customer, under
+the one recording key, into an Environment of its own, made on its first record
+([many end customers](https://docs.tallwright.com/rollout)).
+
+When your own system holds a key per customer, `client_for` gives the hooks a client per run instead: it
+is called with the run's context, the object your code passed to `Runner.run`, as in
+`TallwrightHooks(client_for=lambda context: environments.client(context["customer"]))`.
 `hooks.pending()` and `hooks.flush()` reach every client the hooks used.
 
 ## What is outside the record

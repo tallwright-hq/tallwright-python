@@ -75,6 +75,19 @@ commits to, once a witness has covered it and the exhibit is checked with the di
 | SDK-TEN-2 | All clients of one `Environments` share one sending thread and take turns on it: neither one client's failures nor its load hold up another's records. |
 | SDK-TEN-3 | A `customer_ref` names a folder of its own on every system, by a `record_id`'s rule, so that no two customers share one. Any other is refused without being repeated, by `Account.create` too, before anything is made. |
 
+### One recording key — `SDK-ONE`
+
+| ID | Requirement |
+|---|---|
+| SDK-ONE-1 | `init()` takes the account's recording key (`tw_…`) from `key=`, else from `TALLWRIGHT_KEY`; without one it is refused, naming `TALLWRIGHT_KEY`. The evidence is `evidence=`, else `TALLWRIGHT_EVIDENCE`, else `./tallwright-evidence`. Called again, it replaces the recorder before it. Before `init()` nothing is recorded, and the error names `init()`. |
+| SDK-ONE-2 | Each end customer records under a key of its own, derived from the recording key: `fk_` and the HMAC-SHA256, keyed by the recording key, of a fixed context and the customer's reference, pinned by a test vector the backoffice carries too. Its records go to its own Environment, and its evidence lives beneath its reference. A client of one Environment (`Tallwright`) refuses the recording key, and a key that is not one makes no customers. |
+| SDK-ONE-3 | `customer(ref)` names the end customer of the records made inside the block, and `set_customer(ref)` of those made in the rest of the current context; a record made where none is named is for the customer `default`. |
+| SDK-ONE-4 | Made on first use: when the door does not hold a customer's key (401), the client asks the backoffice once for that customer's Environment (`POST /v1/customers`, the recording key as the bearer) and sends the same bytes again; that customer's later records go straight to the door. A refusal the backoffice states is raised as `Unauthorized`, with its sentence, and nothing is recorded; an answer that decides nothing, or none, leaves the record pending, and it is sent once the backoffice answers. |
+| SDK-ONE-5 | `recorder` is the current customer's client wherever a client is taken (`TallwrightMiddleware`, `TallwrightHooks`, `instrument`, `install`): each call is resolved where it is made, so a run inside `customer(...)` is recorded by that customer's client. `tallwright-otel` resolves it on the thread a span ends on; a span it cannot resolve is not recorded, and a warning says so. |
+| SDK-ONE-6 | An Environment's own key (`fk_…`) works with `init()` too, with `TALLWRIGHT_INGEST`: every record goes to that one Environment, with its evidence directly in the evidence folder, and a record for a named customer is refused. |
+| SDK-ONE-7 | `init()` turns on, once per process, every installed framework whose integration is installed beside it, by calling the integration's `auto(recorder)`. A framework without its integration is named in the log with the line that installs it, an integration without `auto` is said to be older, and one that cannot start does not stop the others. `init(integrations=False)` turns none on; `integrations()` names those turned on. |
+| SDK-ONE-8 | What an integration turns on: LangGraph's `create_agent` gives every agent `TallwrightMiddleware`, last, unless it has one; the OpenAI Agents SDK's `Runner.run`, `run_sync` and `run_streamed` give a run `TallwrightHooks`, after its own hooks when it has some, and leave a run given `TallwrightHooks` as it is; an MCP `ClientSession` is instrumented when `initialize()` returns, under the name the server gives itself (`mcp` when it gives none); the tracer provider set with OpenTelemetry's and LiveKit's `set_tracer_provider`, before `init()` or after, gets the span processor when it samples every span, a provider that can drop a span is left alone and said, and LiveKit holding none is given one. Turned on twice, each wraps once. |
+
 ### The account — `SDK-ACC`
 
 | ID | Requirement |
@@ -163,6 +176,9 @@ tells it to; "real door" is Tallwright's recording door writing a real archive.
 | Installed from its wheel, offline, into a fresh environment with nothing but `tallwright-core` and what it requires, and recording against a real door | API-2 |
 | `acapture` and `asubmit` from a running event loop | API-3 |
 | A client made from the two settings alone records against a fake door; a missing setting is named and nothing is written; no evidence is refused | API-5 |
+| One recording key against the real door and a backoffice that does what `/v1/customers` does: each customer's Environment made on its first record and only then, a refusal the backoffice states, an answer that decides nothing, the derivation's test vector (`test_one_key_records_for_every_customer.py`); the quickstart as printed, with a recording key and with an Environment's own key | ONE-1, ONE-2, ONE-3, ONE-4, ONE-6 |
+| Each integration handed `recorder`, a run inside `customer(...)` at a time, against the real door; the OpenTelemetry processor with spans ending under two customers | ONE-5 |
+| `init()` with frameworks and integrations of the test's own: what is installed is turned on, once and only when asked, and what is not is said; each integration's `auto` against its framework, turned on twice | ONE-7, ONE-8 |
 | Linux, Windows and macOS; Python 3.11 to 3.13 (the CI matrix) | API-1 |
 
 ### 2.6 Outside this package, and not yet run

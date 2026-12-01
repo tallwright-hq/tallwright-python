@@ -1,0 +1,44 @@
+name: Release
+
+# A commit that brings release/<tag>.sha256 to main is a release: this makes its tag and its GitHub release,
+# with the recorded sums as its description, and starts publish.yml for TestPyPI and for PyPI. Each upload
+# still waits for a person's approval in its environment (David's decision of 2026-11-28: the standard way,
+# a merge and one approval per index).
+on:
+  push:
+    branches: [main]
+    paths: ["release/*.sha256"]
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Tag, release and the two uploads
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          record=$(git diff --name-only --diff-filter=A HEAD~1 HEAD -- 'release/*.sha256' | head -n 1)
+          if [ -z "$record" ]; then echo "no new release record in this commit"; exit 0; fi
+          tag=$(basename "$record" .sha256)
+          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is released already"; exit 0; fi
+          title=$(grep -m 1 '^## ' CHANGELOG.md | sed 's/^## //')
+          case "$tag" in *rc*|*a[0-9]*|*b[0-9]*) pre=--prerelease ;; *) pre= ;; esac
+          gh release create "$tag" --target "$GITHUB_SHA" --title "${title:-$tag}" --notes-file "$record" $pre
+          gh workflow run publish.yml --ref "$tag" -f tag="$tag" -f index=testpypi
+          gh workflow run publish.yml --ref "$tag" -f tag="$tag" -f index=pypi

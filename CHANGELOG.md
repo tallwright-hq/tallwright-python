@@ -1,5 +1,41 @@
 # Changelog
 
+## tallwright-cloud 1.0.0rc5, tallwright-langgraph 0.1.2, tallwright-mcp 0.1.2, tallwright-openai-agents 0.1.2, tallwright-otel 0.1.3
+
+`pip install tallwright-cloud==1.0.0rc5`; the integrations are installed by their names. `tallwright-core`
+0.1.1 is unchanged.
+
+- `tallwright-cloud`: one key and one line. `tallwright.init()` reads `TALLWRIGHT_KEY`, the account's
+  recording key (`tw_…`, made under Settings · Account keys), and `tallwright.submit(...)` and
+  `tallwright.capture(...)` record. `with tallwright.customer("4711"):` (or `set_customer`) names the end
+  customer whose records follow; outside it they are the customer `default`'s. Each customer records under
+  a key derived from the recording key into an Environment of its own, which its first record makes: the
+  client asks the backoffice for it and sends the same bytes again. A refusal the backoffice states is
+  read as a 401 with its sentence (`capture` raises `Unauthorized`); an answer that decides nothing
+  leaves the record pending. `init()` keeps the evidence in `./tallwright-evidence` unless `evidence=` or
+  `TALLWRIGHT_EVIDENCE` says otherwise, each customer's beneath its id. `tallwright.recorder` is the
+  current customer's client. An Environment's own key (`fk_…`) still works with `init()` when
+  `TALLWRIGHT_INGEST` is set, and `Tallwright(url, key, evidence)` still records into one Environment;
+  handed a recording key, it refuses it.
+- The integrations turn on by themselves: `init()` turns on, once per process, every framework installed
+  with its integration beside it, by calling the integration's new `auto(recorder)`, and the agent code
+  keeps no line of its own. A framework installed without its integration is named in the log with the
+  line that installs it. `init(integrations=False)` turns none on; `tallwright.integrations()` names those
+  turned on. Call `init()` before the framework is imported.
+- `tallwright-langgraph` 0.1.2: every agent `create_agent` makes gets `TallwrightMiddleware`, last, unless
+  it has one.
+- `tallwright-openai-agents` 0.1.2: every `Runner.run`, `run_sync` and `run_streamed` gets
+  `TallwrightHooks`; a run's own hooks are kept and called first.
+- `tallwright-mcp` 0.1.2: every `ClientSession` is instrumented when `initialize()` returns, under the
+  name the server gives itself.
+- `tallwright-otel` 0.1.3: the tracer provider set with OpenTelemetry's or LiveKit's `set_tracer_provider`
+  gets the span processor when it samples every span; LiveKit holding none is given one. Handed
+  `tallwright.recorder`, the processor resolves the customer on the thread a span ends on, so each span is
+  recorded for the customer whose call it ended in; a span it cannot resolve is not recorded, and a
+  warning says so.
+- All four require `tallwright-cloud>=1.0.0rc5`. Their explicit forms (`TallwrightMiddleware`,
+  `TallwrightHooks`, `instrument`, `install`) still work.
+
 ## tallwright-cloud 1.0.0rc4, the four integrations
 
 `pip install tallwright-cloud==1.0.0rc4`; `tallwright-langgraph`, `tallwright-mcp` and

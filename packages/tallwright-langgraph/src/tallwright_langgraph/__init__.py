@@ -19,11 +19,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:  # pragma: no cover - names for the type checker only
+    from .automatic import auto
     from .middleware import TallwrightMiddleware
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
-__all__ = ["TallwrightMiddleware"]
+__all__ = ["TallwrightMiddleware", "auto"]
 
 
 def __getattr__(name: str) -> Any:
@@ -31,4 +32,8 @@ def __getattr__(name: str) -> Any:
         from .middleware import TallwrightMiddleware
 
         return TallwrightMiddleware
+    if name == "auto":
+        from .automatic import auto
+
+        return auto
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

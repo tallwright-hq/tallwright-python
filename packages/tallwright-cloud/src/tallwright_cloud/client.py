@@ -99,6 +99,9 @@ _RFC3339 = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+
 #: How an account key begins (``account.py``). It makes and closes Environments, and the code that
 #: records or takes exhibits never holds one: given here by mistake, it is refused before it is sent.
 _ACCOUNT_KEY = "ta_"
+#: How an account's RECORDING key begins (``onekey.py``). It records for every end customer through the
+#: keys it derives; a client of one Environment is never handed it.
+_RECORD_KEY = "tw_"
 
 #: The wait between attempts; a test replaces it rather than sleeping.
 _pause = time.sleep
@@ -110,6 +113,11 @@ log = logging.getLogger("tallwright_cloud")
 
 #: What ``on_problem`` is called with: the error, which names the record and never its content.
 Problem = Callable[[TallwrightError], None]
+
+#: Asked when the door does not hold this client's key (401), by a client a recording key made
+#: (``onekey.py``): it asks the backoffice for this customer's Environment. ``None`` when it is there and
+#: open to the key now; else ``"retry"`` or ``"stop"`` and why.
+Provision = Callable[[], tuple[str, str] | None]
 
 
 def _filed(evidence: Evidence, files: dict[str, bytes], asked: str | None = None) -> str:
@@ -226,6 +234,11 @@ def _not_an_account_key(key: transport.Key, wanted: str) -> transport.Key:
             "this is an account key (ta_…): it makes and closes Environments, and it never belongs in "
             f"the process that records, so it is neither kept nor sent here. Give {wanted} instead"
         )
+    if key.reveal().startswith(_RECORD_KEY):
+        raise ValueError(
+            "this is the account's recording key (tw_…): tallwright_cloud.init() takes it and derives each "
+            f"end customer's own key from it. Give {wanted} here, or call init() instead"
+        )
     return key
 
 
@@ -316,6 +329,7 @@ class Tallwright:
         timeout: float = 30.0,
         on_problem: Problem | None = None,
         sender: Sender | None = None,
+        provision: Provision | None = None,
     ) -> None:
         if evidence is None:
             raise TypeError(
@@ -344,6 +358,7 @@ class Tallwright:
         self._evidence = Evidence(self._store)
         self._minter = Minter()
         self._on_problem = on_problem
+        self._provision = provision
         self._sender = sender
         self._own_sender = sender is None
         #: Whether what an earlier process left pending under this key was taken on (``_take_on``).
@@ -601,7 +616,23 @@ class Tallwright:
     # --- talking to the door -------------------------------------------------------------------------
 
     def _post(self, body: bytes) -> transport.Answer | _Untrusted | str:
-        """One request: the answer, a refusal to send at all, or why there was no answer."""
+        """One request: the answer, a refusal to send at all, or why there was no answer.
+
+        A client a recording key made (``provision``) meets a 401 the first time its customer records: no
+        Environment holds the derived key yet. It asks for the Environment and sends the same bytes once
+        more; what it was told otherwise becomes the answer, so the one reading of the door decides: a
+        "try again" is a 503 sent again later, a refusal is the 401 it was, with the backoffice's sentence.
+        """
+        answer = self._post_once(body)
+        if self._provision is None or not isinstance(answer, transport.Answer) or answer.status != 401:
+            return answer
+        asked = self._provision()
+        if asked is None:
+            return self._post_once(body)
+        verdict, why = asked
+        return transport.Answer(503 if verdict == "retry" else 401, {"error": why})
+
+    def _post_once(self, body: bytes) -> transport.Answer | _Untrusted | str:
         try:
             return transport.post(self._endpoint, self._key, body, self._timeout)
         except (OSError, http.client.HTTPException) as failed:

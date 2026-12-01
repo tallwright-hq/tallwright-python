@@ -11,22 +11,49 @@ the client an event and what content to hand it, and nothing else
 
 ## Use it
 
+```bash
+pip install tallwright-otel
+```
+
 ```python
+import tallwright_cloud as tallwright
+tallwright.init()  # at the start of your program, before your agent framework is imported; reads TALLWRIGHT_KEY
+
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON
-from tallwright_cloud import Tallwright
-from tallwright_otel import install
 
-client = Tallwright(evidence="./tallwright-evidence")  # reads TALLWRIGHT_INGEST and TALLWRIGHT_KEY
 provider = TracerProvider(sampler=ALWAYS_ON)
-processor = install(provider, client)
 trace.set_tracer_provider(provider)
 ```
 
-Then turn on your instrumentation's content capture (the conventions make arguments, results and
-messages opt-in), and at the end of a run call `processor.force_flush()`: it waits for the records still
-being made, then for `client.flush()`. `provider.shutdown()` does the same.
+`TALLWRIGHT_KEY` is your account's recording key, as in the
+[quickstart](https://docs.tallwright.com/quickstart). `init()` finds OpenTelemetry's SDK and this
+package, and the tracer provider set with `trace.set_tracer_provider`, before `init()` or after, gets the
+span processor, which records with `tallwright.recorder`, the current customer's client. The provider
+must sample every span (`sampler=ALWAYS_ON`): one that can drop a span, the SDK's default among them, is
+left alone, and the `tallwright_otel` logger says so. Then turn on your instrumentation's content capture
+(the conventions make arguments, results and messages opt-in), and at the end of a run call
+`provider.force_flush()`: it waits for the records still being made, then for the client.
+`provider.shutdown()` does the same.
+
+The explicit form still works, with `init(integrations=False)`: `processor = install(provider,
+tallwright.recorder)` before `trace.set_tracer_provider(provider)`. With the integrations on, `init()`
+gives that provider a processor of its own as well, and each span would be recorded twice.
+
+## Many end customers
+
+```python
+with tallwright.customer("4711"):  # your own id for the end customer
+    ...  # the agent's turn: each span that ends in here is recorded for this customer
+```
+
+One provider serves every end customer. With `tallwright.recorder`, a span is recorded for the customer
+named where the span ends, on the thread or task that ran it: inside the block, or after
+`tallwright.set_customer("4711")` in that request or task. Each customer records under the one recording
+key into an Environment of its own, made on its first record
+([many end customers](https://docs.tallwright.com/rollout)). A span that ends where no customer is named,
+such as on a thread started without one, is recorded for the customer `default`.
 
 ## Off the agent's thread
 
@@ -39,27 +66,27 @@ gets a record name, so `gaps` cannot show it; the warning does.
 
 ## LiveKit Agents
 
-LiveKit Agents (1.8.7 and later) traces through a tracer of its own. Give it the provider with LiveKit's
-`set_tracer_provider`, in the entrypoint, before the session starts: LiveKit keeps to that provider and adds
-LiveKit Cloud's exporter to it. A provider set only with `trace.set_tracer_provider` can be replaced by one
-LiveKit Cloud makes for itself, and then nothing reaches this processor.
+LiveKit Agents (1.8.7 and later) traces through a tracer of its own. `init()` gives the provider LiveKit
+holds the processor, and every provider set later with LiveKit's `set_tracer_provider`; when LiveKit holds
+none, `init()` gives it one that samples every span. Set your own with LiveKit's `set_tracer_provider`, in
+the entrypoint, before the session starts: LiveKit keeps to that provider and adds LiveKit Cloud's
+exporter to it. A provider set only with `trace.set_tracer_provider` can be replaced by one LiveKit Cloud
+makes for itself, and then nothing reaches this processor.
 
 ```python
 import asyncio
-from livekit.agents import JobContext
-from livekit.agents.telemetry import set_tracer_provider
+
+import tallwright_cloud as tallwright
+from livekit.agents import JobContext, telemetry
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON
-from tallwright_cloud import Tallwright
-from tallwright_otel import install
 
 
 async def entrypoint(ctx: JobContext) -> None:
-    client = Tallwright(evidence="./tallwright-evidence")  # reads TALLWRIGHT_INGEST and TALLWRIGHT_KEY
+    tallwright.init()  # first in the entrypoint; reads TALLWRIGHT_KEY
     provider = TracerProvider(sampler=ALWAYS_ON)
-    processor = install(provider, client)
-    set_tracer_provider(provider, allow_pii=True)
-    ctx.add_shutdown_callback(lambda: asyncio.to_thread(processor.force_flush))
+    telemetry.set_tracer_provider(provider, allow_pii=True)  # LiveKit's own: init() adds the processor
+    ctx.add_shutdown_callback(lambda: asyncio.to_thread(provider.force_flush))
     ...  # your AgentSession, then session.start()
 ```
 

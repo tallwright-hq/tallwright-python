@@ -11,21 +11,30 @@ the evidence, sending, sending again and the receipt are the SDK's
 
 ## Use it
 
-```python
-from langchain.agents import create_agent
-from tallwright_cloud import Tallwright
-from tallwright_langgraph import TallwrightMiddleware
-
-client = Tallwright(evidence="./tallwright-evidence")  # reads TALLWRIGHT_INGEST and TALLWRIGHT_KEY
-agent = create_agent(model, tools, middleware=[TallwrightMiddleware(client)])  # last in the list
-
-agent.invoke({"messages": [{"role": "user", "content": "Refund ticket 8812"}]})
-client.flush()  # at the end of a run: wait for what was sent in the background
+```bash
+pip install tallwright-langgraph
 ```
 
-The ingest address and the key are the ones the backoffice shows for an Environment, as in the
-[quickstart](https://docs.tallwright.com/quickstart). The middleware never reads a key and never chooses
-where evidence lives: you build the client, and you hand it over.
+```python
+import tallwright_cloud as tallwright
+tallwright.init()  # at the start of your program, before your agent framework is imported; reads TALLWRIGHT_KEY
+
+from langchain.agents import create_agent
+
+agent = create_agent(model, tools)
+agent.invoke({"messages": [{"role": "user", "content": "Refund ticket 8812"}]})
+tallwright.flush()  # before the program ends: wait for what is still being sent
+```
+
+`TALLWRIGHT_KEY` is your account's recording key, as in the
+[quickstart](https://docs.tallwright.com/quickstart). `init()` finds LangGraph and this package, and every
+agent `create_agent` makes from then on gets `TallwrightMiddleware`, last in its middleware list, unless
+the list has one already. `create_agent` imported before `init()` is the function as it was, which is why
+`init()` comes first. The middleware records with `tallwright.recorder`, the current customer's client:
+it never reads a key and never chooses where evidence lives.
+
+The explicit form still works, for an agent made before `init()` or with `init(integrations=False)`:
+`create_agent(model, tools, middleware=[TallwrightMiddleware(tallwright.recorder)])`, last in the list.
 
 ## What becomes a record
 
@@ -49,11 +58,12 @@ its type, never with content, the agent keeps serving, and the record stays in `
 sent again.
 
 ```python
-TallwrightMiddleware(client, fail_closed=True, actor_authority="role:payments-agent")
+TallwrightMiddleware(tallwright.recorder, fail_closed=True, actor_authority="role:payments-agent")
 ```
 
 With `fail_closed=True`, each tool call is handed to `client.capture` before the tool runs, and a capture
-Tallwright did not confirm raises before the tool runs. A regulated deployment sets it.
+Tallwright did not confirm raises before the tool runs. A regulated deployment sets it, passing this
+middleware in `create_agent(..., middleware=[...])`, last: `init()` then adds no second one.
 `actor_authority` names the role or rule the agent's actions run under, never a person.
 
 ## Many end customers
@@ -61,15 +71,18 @@ Tallwright did not confirm raises before the tool runs. A regulated deployment s
 One agent process that serves many end customers records each run into that customer's Environment:
 
 ```python
-from tallwright_cloud import Environments
-
-environments = Environments(ingest_url, key_for, "./tallwright-evidence")
-middleware = TallwrightMiddleware(client_for=lambda runtime: environments.client(runtime.context["customer"]))
-agent.invoke(inputs, context={"customer": "customer-42"})
+with tallwright.customer("4711"):  # your own id for the end customer
+    agent.invoke(inputs)
 ```
 
-`client_for` is called with the run's LangGraph `runtime`; its `context` is what your code passed to
-`invoke`. `middleware.pending()` and `middleware.flush()` reach every client the middleware used.
+Every model and tool call of a run inside the block is recorded for that customer, under the one
+recording key, into an Environment of its own, made on its first record
+([many end customers](https://docs.tallwright.com/rollout)).
+
+When your own system holds a key per customer, `client_for` gives the middleware a client per run instead:
+it is called with the run's LangGraph `runtime`, whose `context` is what your code passed to `invoke`, as in
+`TallwrightMiddleware(client_for=lambda runtime: environments.client(runtime.context["customer"]))`.
+`middleware.pending()` and `middleware.flush()` reach every client the middleware used.
 
 ## What is outside the record
 
