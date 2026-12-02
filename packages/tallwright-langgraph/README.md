@@ -12,12 +12,12 @@ the evidence, sending, sending again and the receipt are the SDK's
 ## Use it
 
 ```bash
-pip install tallwright-langgraph
+pip install "tallwright-cloud[langgraph]"
 ```
 
 ```python
 import tallwright_cloud as tallwright
-tallwright.init()  # at the start of your program, before your agent framework is imported; reads TALLWRIGHT_KEY
+tallwright.init()  # first, before your agent framework is imported
 
 from langchain.agents import create_agent
 
@@ -26,12 +26,14 @@ agent.invoke({"messages": [{"role": "user", "content": "Refund ticket 8812"}]})
 tallwright.flush()  # before the program ends: wait for what is still being sent
 ```
 
-`TALLWRIGHT_KEY` is your account's recording key, as in the
-[quickstart](https://docs.tallwright.com/quickstart). `init()` finds LangGraph and this package, and every
+That installs this package beside the SDK, and there is nothing else to add. `TALLWRIGHT_KEY` is your
+account's recording key, as in the [quickstart](https://docs.tallwright.com/quickstart), read from the
+environment or from `.env`. `init()` finds LangGraph and this package, and every
 agent `create_agent` makes from then on gets `TallwrightMiddleware`, last in its middleware list, unless
 the list has one already. `create_agent` imported before `init()` is the function as it was, which is why
 `init()` comes first. The middleware records with `tallwright.recorder`, the current customer's client:
-it never reads a key and never chooses where evidence lives.
+it never reads a key and never chooses where evidence lives. The OpenAI or Anthropic client a chat model
+calls underneath is not recorded a second time: the model call is this middleware's to record.
 
 The explicit form still works, for an agent made before `init()` or with `init(integrations=False)`:
 `create_agent(model, tools, middleware=[TallwrightMiddleware(tallwright.recorder)])`, last in the list.
@@ -90,8 +92,9 @@ it is called with the run's LangGraph `runtime`, whose `context` is what your co
   records the tool call before calling the handler. A middleware listed after it runs inside it and may
   rewrite the call afterwards (context editing, PII, summarization, tool selection, human-in-the-loop),
   and the record then describes the call as it was before. Install it last.
-- **Anything that does not pass through the agent's model and tool hooks**: a model or an API your code
-  calls directly, and what a tool does inside itself.
+- **Anything that does not pass through the agent's model and tool hooks**: an API your code calls
+  directly, and what a tool does inside itself. An OpenAI or Anthropic client called directly, outside
+  the agent, is recorded by `tallwright-cloud` itself.
 - **A credential inside free text.** Keys are replaced where they are keys; a secret written into a
   string, such as a tool result the framework turned into text for the model, is not recognised.
 - **Whether what the agent was told was true.** A record commits to what was received, not to whether it

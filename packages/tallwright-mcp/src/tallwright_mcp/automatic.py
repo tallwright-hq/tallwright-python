@@ -4,7 +4,9 @@
 The established shape (Sentry's MCP integration, Datadog's): the SDK's ``init`` turns recording on for the
 framework, and the agent code keeps no line of its own. Here that is ``ClientSession.initialize``: once a
 session is initialized, it is instrumented (:func:`instrument`) under the name the server gave itself in its
-answer, so every ``call_tool`` through it is recorded. A session instrumented by hand is left as it is.
+answer, so every ``call_tool`` through it is recorded. A session instrumented by hand is left as it is, and
+:func:`instrument` called by hand on a session instrumented here replaces what was chosen here with what it asks
+(``fail_closed``, the server's name, the client).
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ from typing import Any
 
 from mcp import ClientSession
 
-from .session import instrument
+from .session import instrument_automatically
 
 _MARK = "__tallwright_auto__"
 
@@ -31,7 +33,7 @@ def auto(client: Any) -> None:
         # `server_info` from the MCP SDK 2.x, `serverInfo` before it.
         info = getattr(answer, "server_info", None) or getattr(answer, "serverInfo", None)
         server = getattr(info, "name", None) or "mcp"
-        instrument(self, client=client, server=str(server))
+        instrument_automatically(self, client=client, server=str(server))
         return answer
 
     setattr(initialize, _MARK, True)

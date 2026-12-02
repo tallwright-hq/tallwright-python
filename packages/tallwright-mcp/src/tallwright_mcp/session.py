@@ -37,6 +37,9 @@ LOG = logging.getLogger("tallwright_mcp")
 
 #: Set on the wrapper, so instrumenting twice is a no-op rather than every call recorded twice.
 _MARK = "_tallwright_cloud_instrumented"
+#: Set on a wrapper ``tallwright_cloud.init()`` made (``automatic.py``), with the ``call_tool`` it wraps beside it.
+_AUTOMATIC = "_tallwright_cloud_automatic"
+_WRAPPED = "_tallwright_cloud_wrapped"
 
 S = TypeVar("S")
 
@@ -65,8 +68,38 @@ def instrument(
     goes in the content. By default each event is handed to ``client.submit`` and a failure is logged by its
     type while the call goes on; with ``fail_closed=True`` the call is handed to ``client.capture`` before it
     is made, and a capture the door did not confirm raises before the tool is called. ``actor_authority``
-    names the role or rule the calls run under, never a person. Instrumenting twice changes nothing.
+    names the role or rule the calls run under, never a person. Instrumenting twice changes nothing, but for a
+    session ``tallwright_cloud.init()`` instrumented: what is asked here replaces what it chose.
     """
+    return _instrument(
+        session,
+        client=client,
+        server=server,
+        fail_closed=fail_closed,
+        actor_authority=actor_authority,
+        redact_keys=redact_keys,
+        automatic=False,
+    )
+
+
+def instrument_automatically(session: S, *, client: Tallwright, server: str) -> S:
+    """:func:`instrument` as ``tallwright_cloud.init()`` does it: a session instrumented by hand is left as it is,
+    and one instrumented here is instrumented again by :func:`instrument` called by hand, with what it asks."""
+    return _instrument(
+        session, client=client, server=server, fail_closed=False, actor_authority=None, redact_keys=CREDENTIAL_KEYS, automatic=True
+    )
+
+
+def _instrument(
+    session: S,
+    *,
+    client: Tallwright,
+    server: str,
+    fail_closed: bool,
+    actor_authority: str | None,
+    redact_keys: frozenset[str],
+    automatic: bool,
+) -> S:
     original = getattr(session, "call_tool", None)
     if original is None:
         raise NotInstrumentable(
@@ -74,7 +107,10 @@ def instrument(
             "Pass the MCP client session itself, not a wrapper around it."
         )
     if getattr(original, _MARK, False):
-        return session
+        if automatic or not getattr(original, _AUTOMATIC, False):
+            return session
+        # By hand, over what init() chose: the hand's choice (fail_closed above all) is the one that holds.
+        original = getattr(original, _WRAPPED)
 
     async def hand(what: str, content: Any, kind: str | None) -> None:
         try:
@@ -102,5 +138,7 @@ def instrument(
         return result
 
     setattr(call_tool, _MARK, True)
+    setattr(call_tool, _AUTOMATIC, automatic)
+    setattr(call_tool, _WRAPPED, original)
     setattr(session, "call_tool", call_tool)
     return session

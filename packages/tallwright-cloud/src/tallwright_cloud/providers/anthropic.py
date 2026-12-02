@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The Anthropic client called directly: the Messages API, sync and async (``providers``).
+
+``messages.create``: the model, the system prompt, the messages and the tools offered, as context; each
+``tool_use`` block of the answer, as an action. A message keeps its ``role`` and ``content``, and its content the
+blocks in :data:`BLOCK_TYPES`, the ones LangGraph's integration commits to; a ``thinking`` or
+``redacted_thinking`` block, or a type that does not exist yet, is left out, and where it was is named.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from importlib import import_module
+from typing import Any
+
+from tallwright_core.redact import CREDENTIAL_KEYS, scrub
+
+from . import arguments, dropped, listed, named, parts, patch, plain, text
+
+#: The fields of a message that are committed to.
+MESSAGE_FIELDS = ("role", "content")
+#: The content blocks committed to.
+BLOCK_TYPES = frozenset(
+    {"text", "tool_use", "tool_result", "image", "document", "search_result", "server_tool_use", "web_search_tool_result", "citation"}
+)
+#: What stands where a block of another type was.
+OMITTED = "[omitted: not a recorded content-block type]"
+
+
+def _message(message: Any, path: str) -> tuple[Any, list[str], list[str]]:
+    """One message, projected; the paths withheld; where what was left out was."""
+    full = plain(message)
+    if not isinstance(full, Mapping):
+        return full, [], []
+    out = {key: full[key] for key in MESSAGE_FIELDS if key in full}
+    out["content"], left = parts(out.get("content"), BLOCK_TYPES, OMITTED, f"{path}.content")
+    projected, withheld = scrub(out, CREDENTIAL_KEYS, path=path)
+    return projected, withheld, dropped(full, MESSAGE_FIELDS, path) + left
+
+
+def _system(value: Any) -> tuple[Any, list[str], list[str]]:
+    """The system prompt: its text, or its blocks projected; None when it was not given."""
+    if not isinstance(value, (str, list, tuple)):
+        return None, [], []  # not given: the client's marker for that, or nothing
+    kept, left = parts(plain(value), BLOCK_TYPES, OMITTED, "system")
+    projected, withheld = scrub(kept, CREDENTIAL_KEYS, path="system")
+    return projected, withheld, left
+
+
+def context(kwargs: Mapping[str, Any]) -> dict[str, Any]:
+    """What a Messages API call sent the model, and what was withheld from it or left out.
+
+    ``withheld_argument_keys`` and ``omitted_message_fields`` are there even when empty: "nothing was found" and
+    "nothing was looked for" are opposite statements, and only these fields carry the difference.
+    """
+    system, withheld, left = _system(kwargs.get("system"))
+    projected = [_message(m, f"messages[{i}]") for i, m in enumerate(listed(kwargs.get("messages")))]
+    return {
+        "client": "anthropic",
+        "api": "messages",
+        "model": text(kwargs.get("model")),
+        "system": system,
+        "messages": [m for m, _, _ in projected],
+        "tools": [named(tool) for tool in listed(kwargs.get("tools"))],
+        "withheld_argument_keys": sorted(set(withheld) | {p for _, paths, _ in projected for p in paths}),
+        "omitted_message_fields": left + [p for _, _, paths in projected for p in paths],
+    }
+
+
+def actions(answer: Any) -> list[tuple[dict[str, Any], str]]:
+    """Each ``tool_use`` block of the answer: its content, and the tool's name as its kind of action."""
+    found = plain(answer)
+    if not isinstance(found, Mapping):
+        return []  # not an answer this reads (a raw response, asked for with `with_raw_response`)
+    out: list[tuple[dict[str, Any], str]] = []
+    for block in listed(found.get("content")):
+        if not isinstance(block, Mapping) or block.get("type") != "tool_use":
+            continue  # text, a thinking block, a tool the provider ran itself: not a call of one of the caller's tools
+        args, withheld = arguments(block.get("input"))
+        name = str(block.get("name"))
+        out.append(
+            (
+                {
+                    "client": "anthropic",
+                    "api": "messages",
+                    "model": text(found.get("model")),
+                    "tool": name,
+                    "tool_call_id": block.get("id"),
+                    "arguments": args,
+                    "withheld_argument_keys": sorted(set(withheld)),
+                },
+                name,
+            )
+        )
+    return out
+
+
+def auto(client: Any) -> None:
+    """Every Anthropic ``messages.create`` from now on records into ``client``."""
+    messages = import_module("anthropic.resources.messages")
+    patch(messages.Messages, client, context, actions)
+    patch(messages.AsyncMessages, client, context, actions)

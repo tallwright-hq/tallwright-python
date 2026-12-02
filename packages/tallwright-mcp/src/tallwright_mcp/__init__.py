@@ -18,6 +18,6 @@ from __future__ import annotations
 from .automatic import auto
 from .session import NotInstrumentable, instrument
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"
 
 __all__ = ["instrument", "NotInstrumentable", "auto"]

@@ -12,12 +12,12 @@ the client an event and what content to hand it, and nothing else
 ## Use it
 
 ```bash
-pip install tallwright-otel
+pip install "tallwright-cloud[otel]"
 ```
 
 ```python
 import tallwright_cloud as tallwright
-tallwright.init()  # at the start of your program, before your agent framework is imported; reads TALLWRIGHT_KEY
+tallwright.init()  # first, before your agent framework is imported
 
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
@@ -27,8 +27,9 @@ provider = TracerProvider(sampler=ALWAYS_ON)
 trace.set_tracer_provider(provider)
 ```
 
-`TALLWRIGHT_KEY` is your account's recording key, as in the
-[quickstart](https://docs.tallwright.com/quickstart). `init()` finds OpenTelemetry's SDK and this
+That installs this package beside the SDK, and there is nothing else to add. `TALLWRIGHT_KEY` is your
+account's recording key, as in the [quickstart](https://docs.tallwright.com/quickstart), read from the
+environment or from `.env`. `init()` finds OpenTelemetry's SDK and this
 package, and the tracer provider set with `trace.set_tracer_provider`, before `init()` or after, gets the
 span processor, which records with `tallwright.recorder`, the current customer's client. The provider
 must sample every span (`sampler=ALWAYS_ON`): one that can drop a span, the SDK's default among them, is
@@ -37,9 +38,14 @@ left alone, and the `tallwright_otel` logger says so. Then turn on your instrume
 `provider.force_flush()`: it waits for the records still being made, then for the client.
 `provider.shutdown()` does the same.
 
-The explicit form still works, with `init(integrations=False)`: `processor = install(provider,
-tallwright.recorder)` before `trace.set_tracer_provider(provider)`. With the integrations on, `init()`
-gives that provider a processor of its own as well, and each span would be recorded twice.
+The explicit form still works: `processor = install(provider, tallwright.recorder)`. A provider has one
+processor, whichever added it: `install` on a provider that has one returns it, and `init()` adds none to
+it.
+
+**Recorded twice, once by each:** an OpenAI or Anthropic client called directly, under an OpenTelemetry
+instrumentation of that client whose spans this processor records (LiveKit Agents' among them).
+`tallwright-cloud` records such a call itself, and the span is recorded here too. There, use
+`init(integrations=False)` and the integration you want in its explicit form: this one by `install`.
 
 ## Many end customers
 

@@ -1,5 +1,39 @@
 # Changelog
 
+## tallwright-cloud 1.0.0rc6, tallwright-langgraph 0.1.3, tallwright-mcp 0.1.3, tallwright-openai-agents 0.1.3, tallwright-otel 0.1.4
+
+`pip install tallwright-cloud==1.0.0rc6`; an integration as an extra, `pip install
+"tallwright-cloud[langgraph]"`. `tallwright-core` 0.1.1 is unchanged.
+
+- `tallwright-cloud`: the OpenAI and Anthropic clients called directly are recorded once `init()` ran,
+  with nothing more to install: the OpenAI client's `chat.completions.create` and `responses.create` and
+  the Anthropic client's `messages.create`, sync and async. What the model received is recorded as
+  context before the call, and each tool call the answer asks for as an action named by the tool, its
+  arguments with credential keys withheld. Reasoning is never recorded. A streamed answer is not read,
+  only its request is recorded; `parse`, `messages.stream` and `with_streaming_response` are not
+  recorded. A model call a framework's integration records is not recorded a second time.
+  `tallwright.integrations()` names them `openai` and `anthropic`.
+- `tallwright-cloud setup`: connects a project in the browser, the way `gh auth login` does, and writes
+  the account's new recording key into `.env`; `--check` sends one record. `init()` reads
+  `TALLWRIGHT_KEY` and `TALLWRIGHT_EVIDENCE` from `./.env` when the environment does not have them, and
+  never writes the file; the environment wins.
+- `tallwright-run python agent.py`: runs a program with `init()` called at the start of every Python it
+  starts, and no change to its code. Its exit code is the program's.
+- Extras: `tallwright-cloud[langgraph]`, `[openai-agents]`, `[mcp]` and `[otel]` install the SDK with that
+  integration.
+- `tallwright-cloud doctor` with a recording key asks the door the key names and says that it holds each
+  customer's key, not the recording key; `resend` says what to do with one.
+- `tallwright-langgraph` 0.1.3 and `tallwright-openai-agents` 0.1.3: a run's model calls are marked as
+  theirs, so the OpenAI or Anthropic client underneath is not recorded twice.
+- `tallwright-mcp` 0.1.3: `instrument` called by hand on a session `init()` instrumented records with
+  what it is asked (`fail_closed` among them); `init()` still leaves a session instrumented by hand as it
+  is.
+- `tallwright-otel` 0.1.4: `install` on a provider that has the processor returns it, whether `install`
+  or `init()` added it, so a span is never recorded twice by two processors. A call of the OpenAI or
+  Anthropic client under an OpenTelemetry instrumentation whose spans it records is recorded by both:
+  there, use `init(integrations=False)` and one of the two in its explicit form.
+- All four require `tallwright-cloud>=1.0.0rc6`.
+
 ## tallwright-cloud 1.0.0rc5, tallwright-langgraph 0.1.2, tallwright-mcp 0.1.2, tallwright-openai-agents 0.1.2, tallwright-otel 0.1.3
 
 `pip install tallwright-cloud==1.0.0rc5`; the integrations are installed by their names. `tallwright-core`

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """``tallwright-cloud``: look at the evidence and the door from a shell, and act on what is pending.
 
+    tallwright-cloud setup [--check]    connect this machine in the browser: a recording key in .env (connect.py)
     tallwright-cloud doctor             what stands between this machine and evidence somebody can check
     tallwright-cloud pending            records sent and never confirmed or refused
     tallwright-cloud resend [ID ...]    send pending records again, byte for byte (all of this key's when none is named)
@@ -25,11 +26,12 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import webbrowser
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from . import transport
+from . import auto, connect, hub, onekey, transport
 from .client import Tallwright
 from .errors import TallwrightError
 from .evidence import DISCLOSURE, LINE, RECEIPT, REFUSED, Evidence
@@ -111,8 +113,18 @@ def _say(line: str) -> None:
     print(line)  # noqa: T201
 
 
+#: What is said of a recording key where one Environment's own key is asked for: what to do with it instead.
+RECORDING_KEY = (
+    "TALLWRIGHT_KEY is the account's recording key (tw_…), and the door does not hold it: it holds each "
+    "customer's own key, derived from it when that customer first records"
+)
+
+
 def doctor(args: argparse.Namespace) -> int:
     trouble = 0
+    keyed = onekey.ingest_of(os.environ.get("TALLWRIGHT_KEY", ""))
+    # A recording key names the door it records through, so nothing else has to be set (onekey.py).
+    ingest = args.ingest or keyed
     running = f"{sys.version_info.major}.{sys.version_info.minor}"
     if (sys.version_info.major, sys.version_info.minor) in SUPPORTED:
         _say(f"ok      Python {running}")
@@ -139,27 +151,29 @@ def doctor(args: argparse.Namespace) -> int:
         else:
             pending = Evidence(store).pending()
             _say(f"{'ok     ' if not pending else 'note   '} {len(pending)} record(s) pending in the evidence")
-    if not args.ingest:
+    if not ingest:
         trouble += 1
         _say("PROBLEM no ingest address: --ingest or TALLWRIGHT_INGEST")
         return 1
     try:
-        endpoint = transport.endpoint(args.ingest)
+        endpoint = transport.endpoint(ingest)
     except ValueError as wrong:
         _say(f"PROBLEM ingest address: {wrong}")
         return 1
     try:
-        status, _ = transport.fetch(args.ingest.rstrip("/") + "/healthz", args.timeout, 4096)
+        status, _ = transport.fetch(ingest.rstrip("/") + "/healthz", args.timeout, 4096)
     except OSError as failed:
         trouble += 1
-        _say(f"PROBLEM the door at {args.ingest} cannot be reached: {type(failed).__name__}: {getattr(failed, 'reason', failed)}")
+        _say(f"PROBLEM the door at {ingest} cannot be reached: {type(failed).__name__}: {getattr(failed, 'reason', failed)}")
         return 1
     if status == 200:
-        _say(f"ok      the door at {args.ingest} answers, over a certificate this machine trusts")
+        _say(f"ok      the door at {ingest} answers, over a certificate this machine trusts")
     else:
         trouble += 1
-        _say(f"PROBLEM the door at {args.ingest} answered its liveness probe with {status}")
-    if args.check_key:
+        _say(f"PROBLEM the door at {ingest} answered its liveness probe with {status}")
+    if args.check_key and keyed:
+        _say(f"note    {RECORDING_KEY}, so it is not checked here: a customer's first record checks it")
+    elif args.check_key:
         try:
             answer = transport.post(endpoint, transport.Key(_key()), b"", args.timeout)
         except (OSError, ValueError) as failed:
@@ -188,6 +202,12 @@ def resend(args: argparse.Namespace) -> int:
             "tallwright-cloud resend --adopt: name each record to send with this key. Whether a record "
             "pending under another key is this Environment's is yours to know, record by record; "
             "tallwright-cloud pending --all-keys lists them"
+        )
+        return 2
+    if onekey.is_record_key(os.environ.get("TALLWRIGHT_KEY", "")):
+        _say(
+            f"tallwright-cloud resend sends with one Environment's own key (fk_…). {RECORDING_KEY}, and with it "
+            "nothing is resent by hand: init() sends a customer's pending records again the next time that customer records"
         )
         return 2
     client = _client(args)
@@ -289,10 +309,105 @@ def export(args: argparse.Namespace) -> int:
     return 0
 
 
+def _open(url: str) -> bool:
+    try:
+        return bool(webbrowser.open(url))
+    except Exception:  # noqa: BLE001 - no browser here is an answer, not a failure
+        return False
+
+
+def _send_check(key: transport.Key, app: str) -> int:
+    """One record for the default customer, so the backoffice's Get started shows a first record."""
+    try:
+        hub.init(key.reveal(), app=app, integrations=False)
+        try:
+            captured = hub.capture(connect.CHECK_CONTENT, action_type=connect.CHECK_ACTION)
+        finally:
+            hub.close()
+    except (TallwrightError, OSError, ValueError) as failed:
+        _say(f"PROBLEM the check record was not confirmed: {type(failed).__name__}: {failed}")
+        return 1
+    _say(
+        f"ok      one record, {connect.CHECK_ACTION}, was {captured.receipt.status} for the customer "
+        f"{hub.DEFAULT_CUSTOMER!r}: Get started shows it"
+    )
+    return 0
+
+
+def setup(args: argparse.Namespace) -> int:
+    app = args.app.rstrip("/")
+    env = Path.cwd() / ".env"
+    try:
+        held = connect.existing_key(env)
+        if held is not None and not args.force:
+            # Said before anybody is asked to connect: a key made now could not be written, and nothing would hold it.
+            if args.check:
+                _say(f"ok      .env in this folder has TALLWRIGHT_KEY ({connect.face(held)}); sending one record with it")
+                return _send_check(transport.Key(held), app)
+            _say(
+                f"PROBLEM .env in this folder already has a TALLWRIGHT_KEY ({connect.face(held)}), so nothing was connected. "
+                "--force connects again and replaces it; --check sends one record with it"
+            )
+            return 1
+        started = connect.start(app, args.timeout)
+        _say(f"Your code: {started.user_code}")
+        opened = not args.no_browser and _open(started.verification_uri_complete)
+        _say(
+            f"{'Opened' if opened else 'Open'} {started.verification_uri_complete} in your browser: sign in, check that "
+            "the page shows the same code, and press Connect."
+        )
+        _say(f"Waiting for Connect. The code runs out in {max(1, started.expires_in // 60)} minutes; Ctrl+C stops.")
+        try:
+            key = connect.wait_for_key(app, started, args.timeout)
+        except KeyboardInterrupt:
+            _say("stopped: nothing was written")
+            return 1
+        try:
+            done = connect.write_env(env, key.reveal(), force=args.force)
+        except connect.SetupError as refused:
+            _say(f"PROBLEM {refused}. The key handed over, {connect.face(key.reveal())}, is listed on Settings · Account keys: revoke it")
+            return 1
+    except connect.SetupError as failed:
+        _say(f"PROBLEM {failed}")
+        return 1
+
+    # Readable by its owner alone only where the system has POSIX modes; elsewhere the folder's own access decides.
+    made = "a new .env" + (", readable by you alone" if os.name == "posix" else "")
+    where = {"created": made, "added": ".env", "replaced": ".env", "unchanged": ".env"}[done]
+    _say(f"ok      connected: TALLWRIGHT_KEY ({connect.face(key.reveal())}) is in {where}, in this folder")
+    if connect.git_would_commit(Path.cwd()):
+        _say("note    git would commit .env, and the key with it: add .env to your .gitignore (this command does not edit it)")
+    found = connect.frameworks()
+    if found:
+        _say("")
+        _say("Agent frameworks in this Python:")
+        for framework, package, installed in found:
+            _say(f"  {framework:<18} {'recorded by ' + package if installed else 'not recorded yet: ' + auto.install_line(package)}")
+    _say("")
+    _say("At the start of your program, before your agent framework is imported:")
+    _say("")
+    for line in connect.INIT_LINES:
+        _say(f"    {line}")
+    _say("")
+    _say("init() reads TALLWRIGHT_KEY from the environment, or from .env in the folder the program runs in.")
+    _say("Or, with no line in your program: tallwright-run python agent.py")
+    if args.check:
+        return _send_check(key, app)
+    _say("tallwright-cloud setup --check sends one record, so Get started shows your first.")
+    return 0
+
+
 def parser() -> argparse.ArgumentParser:
     top = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     common: dict[str, Any] = {}
     sub = top.add_subparsers(dest="command", required=True)
+    connecting = sub.add_parser("setup", help="connect this machine in the browser: a recording key in .env")
+    connecting.set_defaults(run=setup)
+    connecting.add_argument("--app", default=os.environ.get("TALLWRIGHT_APP") or onekey.APP, help="the backoffice's address")
+    connecting.add_argument("--force", action="store_true", help="replace a TALLWRIGHT_KEY already in .env")
+    connecting.add_argument("--check", action="store_true", help="send one record, so Get started shows a first record")
+    connecting.add_argument("--no-browser", action="store_true", help="print the address instead of opening it")
+    connecting.add_argument("--timeout", type=float, default=30.0)
     for name, run, help_ in (
         ("doctor", doctor, "what stands between this machine and evidence somebody can check"),
         ("pending", pending, "records sent and never confirmed or refused"),

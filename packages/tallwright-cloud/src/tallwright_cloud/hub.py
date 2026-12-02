@@ -13,6 +13,8 @@
 key, derived from it, into its own Environment, made the first time that customer records
 (``onekey.py``). Without :func:`customer`, records go to the customer ``default``. An Environment's own
 key (``fk_…``) still works here too, with ``TALLWRIGHT_INGEST``: everything goes to that one Environment.
+The key is read from the environment, and from ``./.env`` when the environment does not have it: the file
+``tallwright-cloud setup`` writes (``envfile.py``).
 
 **Where the evidence is kept** is ``./tallwright-evidence`` unless ``evidence=`` or ``TALLWRIGHT_EVIDENCE``
 says otherwise. The salts are kept there and a record whose salt is lost can never be opened again, so a
@@ -25,13 +27,15 @@ A thread started inside the block does not see it; the adapters read it where th
 
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from pathlib import Path
 from typing import Any
 
-from . import auto
+from . import auto, envfile
 from .client import Capture, Problem, Tallwright
 from .ids import checked_ref
 from .onekey import Customers, is_record_key
@@ -42,8 +46,14 @@ from .store import EvidenceStore
 DEFAULT_CUSTOMER = "default"
 #: Where evidence is kept unless told otherwise.
 DEFAULT_EVIDENCE = "./tallwright-evidence"
+#: The file ``tallwright-cloud setup`` writes, read for what the environment does not have; and what is read from it.
+DOTENV = ".env"
+FROM_DOTENV = ("TALLWRIGHT_KEY", "TALLWRIGHT_EVIDENCE")
+
+LOG = logging.getLogger("tallwright_cloud")
 
 _customer: ContextVar[str | None] = ContextVar("tallwright_customer", default=None)
+_framework: ContextVar[str | None] = ContextVar("tallwright_framework", default=None)
 _recorder: Customers | Tallwright | None = None
 _integrations: tuple[str, ...] = ()
 
@@ -60,15 +70,26 @@ def init(
 ) -> Customers | Tallwright:
     """Set up recording for this process; what records. Called again, it replaces the one before.
 
+    The key is ``key``, else ``TALLWRIGHT_KEY``; the evidence ``evidence``, else ``TALLWRIGHT_EVIDENCE``, else
+    ``./tallwright-evidence``. A variable the environment does not have is read from ``./.env`` (what
+    ``tallwright-cloud setup`` writes), those two and no other; the environment always wins, and the file is
+    never written.
+
     ``integrations`` turns on every installed framework integration (``auto.py``): LangGraph, the OpenAI Agents
-    SDK, MCP and OpenTelemetry (LiveKit included) are then recorded without a line of their own. Call it as early
-    as you can, before your agent framework is imported or used.
+    SDK, MCP and OpenTelemetry (LiveKit included), and the OpenAI and Anthropic clients called directly, are then
+    recorded without a line of their own. Call it as early as you can, before your agent framework is imported or
+    used.
     """
     global _recorder, _integrations
-    key = key or os.environ.get("TALLWRIGHT_KEY")
+    missing = [name for name, given in (("TALLWRIGHT_KEY", bool(key)), ("TALLWRIGHT_EVIDENCE", evidence is not None)) if not given]
+    settings = _settings(missing)
+    key = key or settings.get("TALLWRIGHT_KEY")
     if not key:
-        raise ValueError("no key: pass key=, or set TALLWRIGHT_KEY to your recording key (tw_…) from Settings · Account keys")
-    kept = evidence if evidence is not None else (os.environ.get("TALLWRIGHT_EVIDENCE") or DEFAULT_EVIDENCE)
+        raise ValueError(
+            "no key: pass key=, set TALLWRIGHT_KEY to your recording key (tw_…) from Settings · Account keys, "
+            "or run tallwright-cloud setup here, which writes it into .env"
+        )
+    kept = evidence if evidence is not None else (settings.get("TALLWRIGHT_EVIDENCE") or DEFAULT_EVIDENCE)
     if is_record_key(key):
         made: Customers | Tallwright = Customers(key, kept, ingest=ingest, app=app, timeout=timeout, on_problem=on_problem)
     else:
@@ -84,9 +105,47 @@ def init(
     return made
 
 
+def _settings(names: list[str]) -> dict[str, str]:
+    """``names`` (of :data:`FROM_DOTENV`), from the environment, and from ``./.env`` for one it lacks.
+
+    ``.env`` is not read when nothing is missing. One that cannot be read is said in the log and read as empty:
+    a file the process cannot open is not the place its settings were meant to come from.
+    """
+    found = {name: os.environ[name] for name in names if os.environ.get(name)}
+    lacking = [name for name in names if name not in found]
+    if not lacking:
+        return found
+    try:
+        held = envfile.read(Path(DOTENV), lacking)
+    except OSError as failed:
+        LOG.warning("./%s could not be read (%s): %s not read from it", DOTENV, type(failed).__name__, " and ".join(lacking))
+        held = {}
+    return {**{name: value for name, value in held.items() if value}, **found}
+
+
 def integrations() -> tuple[str, ...]:
-    """The integrations :func:`init` turned on in this process, by the name pip installs them under."""
+    """The integrations :func:`init` turned on in this process: the name pip installs each under, and for the
+    model clients this package records itself, the client's (``openai``, ``anthropic``)."""
     return _integrations
+
+
+@contextmanager
+def recorded_by(framework: str) -> Iterator[None]:
+    """Model calls made inside this block are the framework's, and its integration records them.
+
+    For the framework integrations: they wrap their framework's model call in this, so the OpenAI and Anthropic
+    clients, which the framework calls underneath, are not recorded a second time (``providers``).
+    """
+    token = _framework.set(framework)
+    try:
+        yield
+    finally:
+        _framework.reset(token)
+
+
+def framework() -> str | None:
+    """The framework whose integration records the model call made here and now, if one does (:func:`recorded_by`)."""
+    return _framework.get()
 
 
 @contextmanager

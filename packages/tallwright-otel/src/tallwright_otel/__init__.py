@@ -14,6 +14,6 @@ from __future__ import annotations
 from .automatic import auto
 from .processor import SamplerDropsSpans, TallwrightSpanProcessor, install
 
-__version__ = "0.1.3"
+__version__ = "0.1.4"
 
 __all__ = ["install", "TallwrightSpanProcessor", "SamplerDropsSpans", "auto"]

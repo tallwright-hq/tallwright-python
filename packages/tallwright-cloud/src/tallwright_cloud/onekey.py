@@ -53,6 +53,12 @@ def is_record_key(key: str) -> bool:
     return bool(RECORD_KEY.fullmatch(key))
 
 
+def ingest_of(key: str) -> str | None:
+    """The door a recording key records through, named by the book it carries; None for any other key."""
+    found = RECORD_KEY.fullmatch(key)
+    return f"{INGEST}/{found.group(1)}" if found else None
+
+
 def customer_key(record_key: str, customer: str) -> str:
     """The end customer's own recording key, derived from the account's recording key."""
     mac = hmac.new(record_key.encode("ascii"), (CONTEXT + customer).encode("utf-8"), hashlib.sha256).digest()

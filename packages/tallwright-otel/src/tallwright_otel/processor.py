@@ -330,6 +330,17 @@ class TallwrightSpanProcessor(SpanProcessor):
         )
 
 
+def installed(provider: TracerProvider) -> TallwrightSpanProcessor | None:
+    """The :class:`TallwrightSpanProcessor` ``provider`` hands its spans to, if it has one.
+
+    Read from the SDK's list of the provider's processors, which it keeps as ``_active_span_processor``: the
+    provider offers no public way to ask, and one added by hand with ``add_span_processor`` counts too.
+    """
+    active = getattr(provider, "_active_span_processor", None)
+    held = getattr(active, "_span_processors", ())
+    return next((one for one in held if isinstance(one, TallwrightSpanProcessor)), None)
+
+
 def install(
     provider: TracerProvider,
     client: Tallwright,
@@ -343,10 +354,16 @@ def install(
     from another service and drops the span; a ratio sampler drops spans by design. A dropped span never
     reaches a processor, so it would be an action recorded nowhere, with nothing to show it is missing.
 
+    A provider that has a :class:`TallwrightSpanProcessor` already, added here or by ``tallwright_cloud.init()``,
+    keeps that one, and it is what is returned: a second would record every span twice.
+
     At the end of a run call the processor's ``force_flush()``, or ``provider.shutdown()``: the records are
     made on the processor's own thread, so ``client.flush()`` alone can return before the last of them
     reached the client.
     """
+    held = installed(provider)
+    if held is not None:
+        return held
     if provider.sampler is not ALWAYS_ON:
         raise SamplerDropsSpans(
             f"the provider samples with {provider.sampler.get_description()}, which can drop a span, and a dropped "

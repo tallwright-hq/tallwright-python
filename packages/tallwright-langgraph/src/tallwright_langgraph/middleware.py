@@ -16,6 +16,8 @@ receipt are the client's; the projection is :mod:`tallwright_langgraph.projectio
   ``action_type`` = the tool's name); then what it returned, or the type of what it raised, as context.
 - The agent's reasoning or intent is never recorded: LangChain has no hook for intent, and a
   provider's reasoning blocks are left out of the projection.
+- The model call runs inside ``tallwright_cloud.hub.recorded_by("langgraph")``: the OpenAI or Anthropic
+  client the chat model calls underneath is not recorded a second time by ``tallwright_cloud.init()``.
 
 **Best effort by default, fail-closed when asked.** By default every event is handed to
 ``client.submit``, which returns once the evidence is safe and sends in the background, so the agent
@@ -38,6 +40,7 @@ from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse, ToolCallRequest
 from tallwright_cloud import Flushed, Tallwright
+from tallwright_cloud.hub import recorded_by
 from tallwright_core.redact import CREDENTIAL_KEYS
 
 from .projection import action_payload, error_payload, model_payload, result_payload
@@ -137,7 +140,8 @@ class TallwrightMiddleware(AgentMiddleware):  # type: ignore[misc]  # AgentMiddl
 
     def wrap_model_call(self, request: ModelRequest, handler: Callable[[ModelRequest], ModelResponse]) -> ModelResponse:
         self._record(request.runtime, "the model's context", lambda: (model_payload(request, self._keys), None))
-        return handler(request)
+        with recorded_by("langgraph"):
+            return handler(request)
 
     def wrap_tool_call(self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], Any]) -> Any:
         self._record(request.runtime, "a tool call", lambda: action_payload(request, self._keys))
@@ -154,7 +158,8 @@ class TallwrightMiddleware(AgentMiddleware):  # type: ignore[misc]  # AgentMiddl
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
     ) -> ModelResponse:
         await self._arecord(request.runtime, "the model's context", lambda: (model_payload(request, self._keys), None))
-        return await handler(request)
+        with recorded_by("langgraph"):
+            return await handler(request)
 
     async def awrap_tool_call(self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], Awaitable[Any]]) -> Any:
         await self._arecord(request.runtime, "a tool call", lambda: action_payload(request, self._keys))

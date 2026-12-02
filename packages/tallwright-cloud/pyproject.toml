@@ -15,7 +15,7 @@ name = "tallwright-cloud"
 # A release candidate first, and 1.0.0 once it has been used for real. While it is the only release, a
 # plain `pip install tallwright-cloud` installs it: pip leaves a pre-release out only when a final release
 # matches. `__version__` and the User-Agent say the same.
-version = "1.0.0rc5"
+version = "1.0.0rc6"
 description = "Tallwright - Cloud Proof from Python: the content stays with you, a salted address is recorded"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -36,6 +36,15 @@ dependencies = [
     "tallwright-core==0.1.*",
 ]
 
+# The framework integrations by the framework's name, as `sentry-sdk[fastapi]` names one:
+# `pip install "tallwright-cloud[langgraph]"`. Each is a package of its own, released with this one, and
+# installed only when its extra is asked for; the OpenAI and Anthropic clients need none.
+[project.optional-dependencies]
+langgraph = ["tallwright-langgraph>=0.1.3"]
+openai-agents = ["tallwright-openai-agents>=0.1.3"]
+mcp = ["tallwright-mcp>=0.1.3"]
+otel = ["tallwright-otel>=0.1.4"]
+
 # Source is the public repository the release is published from: PyPI marks a Source address verified only
 # when it is the repository whose workflow uploaded the release.
 [project.urls]
@@ -46,6 +55,7 @@ Issues = "https://github.com/tallwright-hq/tallwright-python/issues"
 
 [project.scripts]
 tallwright-cloud = "tallwright_cloud.cli:main"
+tallwright-run = "tallwright_cloud.run:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/tallwright_cloud"]

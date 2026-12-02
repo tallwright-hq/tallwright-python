@@ -9,26 +9,57 @@ court would then be asked to trust. What the package promises, and the test that
 is in [its specification](https://docs.tallwright.com/python/guarantees).
 
 ```bash
-export TALLWRIGHT_KEY='<your recording key, from Settings · Account keys: shown once, keep it a secret>'
+pip install tallwright-cloud
+tallwright-cloud setup
 ```
+
+`tallwright-cloud setup`, run in your project's folder, connects it in the browser the way `gh auth login`
+does and writes your recording key into `.env`. Or make the key yourself under Settings · Account keys
+and set `TALLWRIGHT_KEY`. Then, at the start of your program:
 
 ```python
 import tallwright_cloud as tallwright
-tallwright.init()  # at the start of your program, before your agent framework is imported; reads TALLWRIGHT_KEY
+tallwright.init()  # first, before your agent framework is imported
 
 tallwright.submit({"slot": "2026-11-03T09:00", "service": "haircut"}, action_type="appointment.booked")
 ```
 
-`TALLWRIGHT_KEY` is your account's recording key (`tw_…`): one key for every end customer of your
-account, each recorded into an Environment of its own ([many end customers](#many-end-customers)).
-The evidence is kept in `./tallwright-evidence` unless `init(evidence=…)` or `TALLWRIGHT_EVIDENCE`
-says otherwise: put it on a volume or in a bucket that outlives the process.
+`init()` reads `TALLWRIGHT_KEY` from the environment, or from `.env` in the folder the program runs in;
+the environment wins, and `init()` never writes the file. It is your account's
+recording key (`tw_…`): one key for every end customer of your account, each recorded into an
+Environment of its own ([many end customers](#many-end-customers)). The evidence is kept in
+`./tallwright-evidence` unless `init(evidence=…)` or `TALLWRIGHT_EVIDENCE` says otherwise: put it on a
+volume or in a bucket that outlives the process.
 
-`init()` also turns on every framework integration installed beside it, once per process: with
-`tallwright-langgraph`, `tallwright-openai-agents`, `tallwright-mcp` or `tallwright-otel` installed, the
-framework is recorded and your agent code keeps no line of its own. A framework installed without its
-integration is named in the `tallwright_cloud` log with the line that installs it.
-`tallwright.integrations()` names what was turned on; `init(integrations=False)` turns none on.
+## Recorded without a line of your own
+
+`init()` turns on, once per process, what it finds installed: the OpenAI and Anthropic clients called
+directly, LangGraph, the OpenAI Agents SDK, MCP and OpenTelemetry. The two clients need nothing more.
+Each framework needs its integration, installed as an extra of this package:
+
+```bash
+pip install "tallwright-cloud[langgraph]"
+```
+
+The others are `[openai-agents]`, `[mcp]` and `[otel]`. A framework installed without its integration is
+named in the `tallwright_cloud` log with the line that installs it. `tallwright.integrations()` names what
+was turned on; `init(integrations=False)` turns none on. A model call a framework's integration records
+is not recorded a second time by the OpenAI or Anthropic client underneath it.
+
+With no line in the program at all, `tallwright-run` calls `init()` at the start of every Python it starts:
+
+```bash
+tallwright-run python agent.py
+```
+
+Called directly, the OpenAI client's `chat.completions.create` and `responses.create` and the Anthropic
+client's `messages.create`, sync and async, record what the model received as context, before the call,
+and each tool call the answer asks for as an action named by the tool, its arguments with credential
+keys withheld. Reasoning is never recorded. Two limits: a streamed answer (`stream=True`) is not read,
+so only its request is recorded, and `parse`, `messages.stream` and `with_streaming_response` are not
+recorded at all. Under an OpenTelemetry instrumentation of those clients whose spans `tallwright-otel`
+records (LiveKit Agents' among them), a call is recorded twice, once by each: there, use
+`init(integrations=False)` and the integration you want in its explicit form.
 
 `tallwright.submit` and `tallwright.capture` record with the current
 customer's client, `tallwright.current()`, and everything below about `client` is about that client.
@@ -107,7 +138,7 @@ own evidence:
 
 ```python
 import tallwright_cloud as tallwright
-tallwright.init()  # at the start of your program, before your agent framework is imported; reads TALLWRIGHT_KEY
+tallwright.init()  # first, before your agent framework is imported
 
 with tallwright.customer("4711"):  # your own id for the end customer
     tallwright.submit({"slot": "09:00"}, action_type="appointment.booked")
@@ -216,18 +247,27 @@ changed answers 1, `bundle: INVALID`. The lines that do all three are in
 ## The command line
 
 ```
+tallwright-cloud setup [--check]        connect this project in the browser: a recording key in .env
 tallwright-cloud doctor [--check-key]   what stands between this machine and evidence somebody can check
 tallwright-cloud pending [--all-keys]   records sent and never confirmed or refused
 tallwright-cloud resend [ID …]          send pending records again, byte for byte
 tallwright-cloud gaps                   numbers missing from a session's sequence
 tallwright-cloud export ID DIR          copy one record's evidence into a folder, for the verifier
+tallwright-run COMMAND [ARGUMENT …]     run a program with init() called at the start of every Python it starts
 ```
 
-The ingest address, the evidence and the key come from `TALLWRIGHT_INGEST`, `TALLWRIGHT_EVIDENCE`
-and `TALLWRIGHT_KEY`. The key is never an argument: an argument is visible to every user of the
-machine. Evidence in a bucket is `s3://bucket/prefix`, read with boto3 when it is installed. The
-commands work on one Environment's evidence, `./tallwright-evidence/<customer>` for a customer's, and
-where one sends, with that Environment's own key (`fk_…`): they do not take the recording key.
+`tallwright-cloud setup` shows a code and opens the backoffice, where an Owner or Admin checks the code
+and presses Connect. The new recording key is written into `.env` (made readable by you alone, and never
+replaced without `--force`), and the command names the integrations to install and the two lines to put
+at the start of your program. It never prints the key, and it never edits `.gitignore`; it says when git
+would commit `.env`. `--check` sends one record, so the backoffice shows your first.
+
+The other commands read the ingest address, the evidence and the key from `TALLWRIGHT_INGEST`,
+`TALLWRIGHT_EVIDENCE` and `TALLWRIGHT_KEY`. The key is never an argument: an argument is visible to
+every user of the machine. Evidence in a bucket is `s3://bucket/prefix`, read with boto3 when it is
+installed. The commands work on one Environment's evidence, `./tallwright-evidence/<customer>` for a
+customer's, and where one sends, with that Environment's own key (`fk_…`): they do not send with the
+recording key, and say so when given it.
 
 ## Numbered without a hole
 

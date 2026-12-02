@@ -16,6 +16,6 @@ from __future__ import annotations
 from .automatic import auto
 from .hooks import TallwrightHooks
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"
 
 __all__ = ["TallwrightHooks", "auto"]

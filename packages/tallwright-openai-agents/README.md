@@ -12,12 +12,12 @@ the evidence, sending, sending again and the receipt are the SDK's
 ## Use it
 
 ```bash
-pip install tallwright-openai-agents
+pip install "tallwright-cloud[openai-agents]"
 ```
 
 ```python
 import tallwright_cloud as tallwright
-tallwright.init()  # at the start of your program, before your agent framework is imported; reads TALLWRIGHT_KEY
+tallwright.init()  # first, before your agent framework is imported
 
 from agents import Agent, Runner
 
@@ -26,12 +26,14 @@ result = await Runner.run(agent, "Refund ticket 8812")
 tallwright.flush()  # before the program ends: wait for what is still being sent
 ```
 
-`TALLWRIGHT_KEY` is your account's recording key, as in the
-[quickstart](https://docs.tallwright.com/quickstart). `init()` finds the OpenAI Agents SDK and this
+That installs this package beside the SDK, and there is nothing else to add. `TALLWRIGHT_KEY` is your
+account's recording key, as in the [quickstart](https://docs.tallwright.com/quickstart), read from the
+environment or from `.env`. `init()` finds the OpenAI Agents SDK and this
 package, and every `Runner.run`, `run_sync` and `run_streamed` from then on is given `TallwrightHooks`.
 A run given hooks of its own keeps them, and ours are called after them, hook by hook. The hooks record
 with `tallwright.recorder`, the current customer's client: they never read a key and never choose where
-evidence lives.
+evidence lives. The OpenAI client the SDK calls underneath is not recorded a second time: a run's model
+calls are these hooks' to record.
 
 The explicit form still works, and a run given it is left as it is:
 `Runner.run(agent, prompt, hooks=TallwrightHooks(tallwright.recorder))`.
@@ -85,8 +87,9 @@ is called with the run's context, the object your code passed to `Runner.run`, a
 
 ## What is outside the record
 
-- **Anything that does not pass through the run's hooks**: a model or an API your code calls directly,
-  and what a tool does inside itself.
+- **Anything that does not pass through the run's hooks**: an API your code calls directly, and what a
+  tool does inside itself. An OpenAI or Anthropic client called directly, outside a run, is recorded by
+  `tallwright-cloud` itself.
 - **Hosted tools that run on OpenAI's side** (web search, file search, code interpreter): the SDK does not
   run them locally, so no tool hook sees them; they appear only as items the next model call receives.
 - **A credential inside free text**: keys are replaced where they are keys, not inside strings.

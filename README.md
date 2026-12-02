@@ -19,9 +19,11 @@ builds on, [`tallwright-core`](packages/tallwright-core), and the framework inte
 ## Integrations
 
 Each is a thin adapter on the SDK: it decides when to hand the client an event and what content to
-hand it, and nothing else ([the adapter contract](https://docs.tallwright.com/adapters)). Installed
-beside its framework, it is turned on by `tallwright.init()`, and the agent code keeps no line of its
-own. Each one's README says what it records and what stays outside the record.
+hand it, and nothing else ([the adapter contract](https://docs.tallwright.com/adapters)). Installed as
+an extra of the SDK (`pip install "tallwright-cloud[langgraph]"`), it is turned on by
+`tallwright.init()`, and the agent code keeps no line of its own. Each one's README says what it records
+and what stays outside the record. The OpenAI and Anthropic clients, called directly, are recorded by the
+SDK itself, with nothing more to install.
 
 - [`tallwright-langgraph`](packages/tallwright-langgraph): LangChain and LangGraph v1, as one middleware.
 - [`tallwright-mcp`](packages/tallwright-mcp): MCP tool calls, by wrapping the client session.
@@ -45,6 +47,9 @@ own. Each one's README says what it records and what stays outside the record.
   gets its own Environment, key and evidence, made on its first record, all through one sending
   thread.
 - **Takes the exhibit** of a record, with an export key or the one-time link the backoffice gives.
+- **Connects in the browser.** `tallwright-cloud setup` writes your recording key into `.env`, which
+  `tallwright.init()` reads; `tallwright-run python agent.py` records a program with no change to its
+  code.
 - **Says what is wrong.** `tallwright-cloud doctor` reports what stands between a machine and
   evidence somebody can check.
 
@@ -62,21 +67,22 @@ the log and runs the witness, and nothing here claims they are independent of ea
 ## Installation
 
 ```bash
-pip install tallwright-cloud==1.0.0rc5
+pip install tallwright-cloud==1.0.0rc6
 ```
 
 Python 3.11, 3.12 or 3.13. This is a release candidate: pin the version as shown. The SDK requires
 `tallwright-core`, which brings `pydantic` 2 and `rfc8785`; its HTTP client is the standard
 library's.
 
-An integration is installed by its name, for example `pip install tallwright-langgraph`, and brings
-the SDK with it.
+An integration is installed as an extra, for example `pip install "tallwright-cloud[langgraph]"`
+(`[openai-agents]`, `[mcp]`, `[otel]`).
 
 ## Quickstart
 
-You need a **recording key** from the Tallwright backoffice at <https://app.tallwright.com>, made
-under Settings · Account keys and shown once. Keep it in your secret store, out of your code and out
-of your logs.
+You need a **recording key** from the Tallwright backoffice at <https://app.tallwright.com>.
+`tallwright-cloud setup`, run in your project's folder, connects it in the browser and writes the key
+into `.env`. Or make it under Settings · Account keys, where it is shown once, and keep it in your secret
+store, out of your code and out of your logs:
 
 ```bash
 export TALLWRIGHT_KEY='<your recording key>'
@@ -84,7 +90,7 @@ export TALLWRIGHT_KEY='<your recording key>'
 
 ```python
 import tallwright_cloud as tallwright
-tallwright.init()  # at the start of your program, before your agent framework is imported; reads TALLWRIGHT_KEY
+tallwright.init()  # first, before your agent framework is imported
 
 captured = tallwright.capture("Refund of 120 EUR approved for ticket 8812", action_type="refund.approved")
 print(captured.record_id, captured.receipt.status, captured.receipt.leaf_index)

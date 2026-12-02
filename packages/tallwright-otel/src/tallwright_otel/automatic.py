@@ -30,8 +30,9 @@ _MARK = "__tallwright_auto__"
 
 
 def _adopt(provider: object, client: Any) -> None:
-    """Add the processor to ``provider`` once, if it is the SDK's and samples everything."""
-    if not isinstance(provider, TracerProvider) or getattr(provider, _MARK, False):
+    """Add the processor to ``provider`` if it is the SDK's and samples everything; once, by :func:`install`'s rule:
+    a provider that has one already, from here or from an ``install`` by hand, keeps that one."""
+    if not isinstance(provider, TracerProvider):
         return
     if provider.sampler is not ALWAYS_ON:
         LOG.warning(
@@ -41,7 +42,6 @@ def _adopt(provider: object, client: Any) -> None:
         )
         return
     install(provider, client)
-    setattr(provider, _MARK, True)
 
 
 def _watched(module: Any, client: Any) -> None:
