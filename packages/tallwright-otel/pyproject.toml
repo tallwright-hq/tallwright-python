@@ -11,7 +11,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tallwright-otel"
-version = "0.1.4"
+version = "0.1.5"
 description = "Tallwright - Cloud Proof for OpenTelemetry GenAI spans, as a span processor"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -30,7 +30,7 @@ classifiers = [
 ]
 dependencies = [
     "tallwright-core==0.1.*,>=0.1.1",
-    "tallwright-cloud>=1.0.0rc6,<2",
+    "tallwright-cloud>=1.0.0rc7,<2",
     # The span processor API, and the sampler install() checks.
     "opentelemetry-sdk>=1.45,<2",
 ]

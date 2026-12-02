@@ -28,7 +28,7 @@ from __future__ import annotations
 import logging
 from typing import Any, TypeVar
 
-from tallwright_cloud import Tallwright
+from tallwright_cloud import Tallwright, handoff, hub
 from tallwright_core.redact import CREDENTIAL_KEYS
 
 from .projection import action_type, arguments, failure, outcome
@@ -65,7 +65,8 @@ def instrument(
 
     ``client`` is a :class:`~tallwright_cloud.Tallwright` built by you; a vendor with many end customers
     instruments each customer's session with that customer's client. ``server`` names the MCP server, and
-    goes in the content. By default each event is handed to ``client.submit`` and a failure is logged by its
+    goes in the content. By default each event is handed to a thread of the SDK's own, which keeps its evidence
+    and sends it, so the call waits for neither (``tallwright_cloud.handoff``); a failure is logged by its
     type while the call goes on; with ``fail_closed=True`` the call is handed to ``client.capture`` before it
     is made, and a capture the door did not confirm raises before the tool is called. ``actor_authority``
     names the role or rule the calls run under, never a person. Instrumenting twice changes nothing, but for a
@@ -114,10 +115,11 @@ def _instrument(
 
     async def hand(what: str, content: Any, kind: str | None) -> None:
         try:
-            if kind is not None and fail_closed:
-                await client.acapture(content, action_type=kind, actor_authority=actor_authority)
+            if not fail_closed:
+                # Best effort: kept and sent by a thread of the SDK's own, so the call waits for neither.
+                handoff.hand(what, hub.bound(client), lambda: [(content, kind)], actor_authority)
             elif kind is not None:
-                await client.asubmit(content, action_type=kind, actor_authority=actor_authority)
+                await client.acapture(content, action_type=kind, actor_authority=actor_authority)
             else:
                 await client.asubmit(content)
         except Exception as failed:  # noqa: BLE001 - best effort must not stop the call, and says so

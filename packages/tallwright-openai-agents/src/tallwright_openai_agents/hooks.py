@@ -21,9 +21,10 @@ receipt are the client's; the projection is :mod:`tallwright_openai_agents.proje
 - The agent's reasoning or intent is never recorded: reasoning items are left out of the projection, and
   the model's own output is recorded only as the next model call receives it.
 
-**Best effort by default, fail-closed when asked.** By default every event is handed to
-``client.asubmit``, which returns once the evidence is safe and sends in the background; a failure is
-logged by its type, never with content, and the run goes on. With ``fail_closed=True`` an action is handed
+**Best effort by default, fail-closed when asked.** By default every event is handed to a thread of the
+SDK's own (``tallwright_cloud.handoff``), which keeps its evidence and sends it, so a run waits for neither
+the disk nor the network, an evidence bucket's included; a failure is logged by its type, never with
+content, and the run goes on. With ``fail_closed=True`` an action is handed
 to ``client.acapture`` before the tool runs, and a capture the door did not confirm stops the tool: the
 SDK raises it out of ``Runner.run`` wrapped in its ``UserError``. Any other failure raises too.
 """
@@ -35,7 +36,7 @@ from collections.abc import Callable
 from typing import Any
 
 from agents import RunHooks
-from tallwright_cloud import Flushed, Tallwright
+from tallwright_cloud import Flushed, Tallwright, handoff, hub
 from tallwright_core.redact import CREDENTIAL_KEYS
 
 from .projection import action_payload, context_payload, handoff_payload, result_payload
@@ -82,7 +83,8 @@ class TallwrightHooks(RunHooks[Any]):
         return [name for client in self._used.values() for name in client.pending()]
 
     def flush(self, timeout: float | None = 30.0) -> list[Flushed]:
-        """Wait for what was submitted, client by client (``client.flush()``), at the end of a run."""
+        """Wait for what was handed over and submitted, client by client (``client.flush()``), at the end of a run."""
+        handoff.drain(timeout)
         return [client.flush(timeout) for client in self._used.values()]
 
     def _of(self, context: Any) -> Tallwright:
@@ -97,10 +99,10 @@ class TallwrightHooks(RunHooks[Any]):
         try:
             content, action_type = build()
             client = self._of(context)
-            if action_type is not None and self._fail_closed:
-                await client.acapture(content, action_type=action_type, actor_authority=self._authority)
+            if not self._fail_closed:
+                handoff.hand(what, hub.bound(client), lambda: [(content, action_type)], self._authority)
             elif action_type is not None:
-                await client.asubmit(content, action_type=action_type, actor_authority=self._authority)
+                await client.acapture(content, action_type=action_type, actor_authority=self._authority)
             else:
                 await client.asubmit(content)
         except Exception as failed:  # noqa: BLE001 - best effort must not stop the run, and says so

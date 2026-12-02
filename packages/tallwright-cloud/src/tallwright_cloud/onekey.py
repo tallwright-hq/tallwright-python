@@ -59,6 +59,20 @@ def ingest_of(key: str) -> str | None:
     return f"{INGEST}/{found.group(1)}" if found else None
 
 
+#: The longest name the backoffice gives an Environment, trimmed.
+NAME_LIMIT = 60
+
+
+def display_name(name: object) -> str:
+    """``name`` trimmed, when it is what the backoffice takes for an Environment's name: 1 to 60 characters."""
+    if not isinstance(name, str):
+        raise TypeError(f"a customer's name is text, not {type(name).__name__}")
+    trimmed = name.strip()
+    if not 1 <= len(trimmed) <= NAME_LIMIT:
+        raise ValueError(f"a customer's name is what your screens call it, 1 to {NAME_LIMIT} characters once trimmed")
+    return trimmed
+
+
 def customer_key(record_key: str, customer: str) -> str:
     """The end customer's own recording key, derived from the account's recording key."""
     mac = hmac.new(record_key.encode("ascii"), (CONTEXT + customer).encode("utf-8"), hashlib.sha256).digest()
@@ -70,7 +84,8 @@ class Customers:
 
     ``key`` is the account's recording key (``tw_…``), ``evidence`` the store every customer's evidence
     lives in, each beneath its own reference. ``ingest`` and ``app`` default to the addresses the key and
-    this package name, and to ``TALLWRIGHT_INGEST`` and ``TALLWRIGHT_APP`` when those are set.
+    this package name, and to ``TALLWRIGHT_INGEST`` and ``TALLWRIGHT_APP`` when those are set. ``names``, given a
+    customer's reference, gives the name the backoffice names its Environment by when it makes it, or None.
     """
 
     def __init__(
@@ -82,6 +97,7 @@ class Customers:
         app: str | None = None,
         timeout: float = 30.0,
         on_problem: Problem | None = None,
+        names: Callable[[str], str | None] | None = None,
     ) -> None:
         found = RECORD_KEY.fullmatch(key)
         if found is None:
@@ -92,6 +108,7 @@ class Customers:
         self.app = (app or os.environ.get("TALLWRIGHT_APP") or APP).rstrip("/")
         transport.checked_address(self.app, "the backoffice")
         self._timeout = timeout
+        self._names = names
         self._environments = Environments(
             self.url,
             self._derived,
@@ -125,7 +142,8 @@ class Customers:
     def _provision(self, customer: str) -> Provisioned:
         """Ask the backoffice for this customer's Environment, opened to its derived key."""
         ref = checked_ref(customer)
-        body = json.dumps({"customer": ref}).encode("utf-8")
+        name = self._names(ref) if self._names is not None else None
+        body = json.dumps({"customer": ref} | ({"name": name} if name else {})).encode("utf-8")
         try:
             status, raw, _ = transport.exchange(
                 "POST", f"{self.app}/v1/customers", self._key, body, "application/json", self._timeout, transport.MAX_ANSWER

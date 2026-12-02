@@ -140,8 +140,8 @@ def _unescape(field: str) -> str:
     return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), field)
 
 
-def filesystem_of(path: str | os.PathLike[str], mountinfo: str | None = None) -> str | None:
-    """The type of the file system ``path`` is on, read from ``/proc/self/mountinfo``; None elsewhere.
+def mount_of(path: str | os.PathLike[str], mountinfo: str | None = None) -> tuple[str, str] | None:
+    """The mount ``path`` is on, and its file system's type, read from ``/proc/self/mountinfo``; None elsewhere.
 
     The longest mount point that contains the path wins, so a volume mounted into a container is its
     own file system, not the container's overlay.
@@ -152,7 +152,7 @@ def filesystem_of(path: str | os.PathLike[str], mountinfo: str | None = None) ->
         except OSError:
             return None
     target = PurePosixPath(Path(path).as_posix())
-    best: tuple[int, str] | None = None
+    best: tuple[int, str, str] | None = None
     for line in mountinfo.splitlines():
         before, sep, after = line.partition(" - ")
         fields = before.split()
@@ -162,8 +162,61 @@ def filesystem_of(path: str | os.PathLike[str], mountinfo: str | None = None) ->
         if target == point or point in target.parents:
             depth = len(point.parts)
             if best is None or depth >= best[0]:
-                best = (depth, after.split()[0])
-    return best[1] if best else None
+                best = (depth, str(point), after.split()[0])
+    return (best[1], best[2]) if best else None
+
+
+def filesystem_of(path: str | os.PathLike[str], mountinfo: str | None = None) -> str | None:
+    """The type of the file system ``path`` is on (:func:`mount_of`); None where that cannot be read."""
+    mount = mount_of(path, mountinfo)
+    return mount[1] if mount else None
+
+
+#: Files a container runtime leaves at the root of what it runs: Docker's, and Podman's and CRI-O's.
+CONTAINER_MARKERS = ("/.dockerenv", "/run/.containerenv")
+#: Words a process's cgroup names under a container runtime (cgroup v1, and v2 where the runtime shows it).
+CONTAINER_CGROUPS = ("docker", "kubepods", "containerd", "libpod", "crio", "lxc")
+
+
+def in_container(
+    *, markers: tuple[str, ...] = CONTAINER_MARKERS, cgroup: str | None = None, environ: Mapping[str, str] | None = None
+) -> bool:
+    """Whether this process runs in a container, by the signs runtimes leave; any one is enough, none is certain.
+
+    A marker file at the root (Docker's ``/.dockerenv``, Podman's ``/run/.containerenv``), a pod's environment
+    (``KUBERNETES_SERVICE_HOST``, which Kubernetes sets in every container), or a runtime named in
+    ``/proc/self/cgroup``. A runtime that leaves none of them (containerd outside Kubernetes, under cgroup v2) is
+    not recognised: then nothing is said, which is what was said before.
+    """
+    if any(os.path.exists(marker) for marker in markers):
+        return True
+    if "KUBERNETES_SERVICE_HOST" in (os.environ if environ is None else environ):
+        return True
+    if cgroup is None:
+        try:
+            cgroup = Path("/proc/self/cgroup").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            cgroup = ""
+    return any(word in cgroup for word in CONTAINER_CGROUPS)
+
+
+def ends_with_container(
+    path: str | os.PathLike[str],
+    mountinfo: str | None = None,
+    *,
+    markers: tuple[str, ...] = CONTAINER_MARKERS,
+    cgroup: str | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> bool:
+    """Whether ``path`` is kept in a container's own file system, which ends with the container: this process
+    runs in one (:func:`in_container`), and ``path`` is on no mount of its own, only on the root's.
+
+    A file system :data:`EPHEMERAL` names is left out: :class:`LocalEvidence` refuses it already, and says why.
+    """
+    if not in_container(markers=markers, cgroup=cgroup, environ=environ):
+        return False
+    mount = mount_of(os.path.abspath(path), mountinfo)
+    return mount is not None and mount[0] == "/" and mount[1] not in EPHEMERAL
 
 
 class LocalEvidence:
@@ -446,8 +499,31 @@ class S3Evidence:
         return problems
 
 
+#: What installs the client a bucket is reached through.
+S3_EXTRA = 'pip install "tallwright-cloud[s3]"'
+
+
+def s3_evidence(url: str) -> S3Evidence:
+    """``s3://bucket/prefix`` as an :class:`S3Evidence`, through ``boto3.client("s3")``.
+
+    Everything about reaching the bucket is boto3's own, as for any program that uses it: the credentials from
+    its chain (the environment, a role, a profile), and for an S3-compatible service (Hetzner Object Storage,
+    Cloudflare, MinIO) the address in ``AWS_ENDPOINT_URL_S3`` or ``AWS_ENDPOINT_URL``. No setting of this
+    package's own stands in for any of them.
+    """
+    bucket, _, prefix = url.removeprefix("s3://").partition("/")
+    try:
+        import boto3  # noqa: PLC0415 - installed with the extra, and only needed for a bucket
+    except ImportError:
+        raise ValueError(f"evidence in a bucket ({url}) is kept through boto3, which is not installed: {S3_EXTRA}") from None
+    return S3Evidence(boto3.client("s3"), bucket, prefix=prefix)
+
+
 def store_of(evidence: str | os.PathLike[str] | EvidenceStore) -> EvidenceStore:
-    """A store for what the caller passed: a store as it is, a path as a :class:`LocalEvidence`."""
+    """A store for what the caller passed: a store as it is, ``s3://bucket/prefix`` as an :class:`S3Evidence`
+    (:func:`s3_evidence`), a path as a :class:`LocalEvidence`."""
+    if isinstance(evidence, str) and evidence.startswith("s3://"):
+        return s3_evidence(evidence)
     if isinstance(evidence, (str, os.PathLike)):
         return LocalEvidence(evidence)
     if isinstance(evidence, EvidenceStore):

@@ -55,9 +55,10 @@ with each path in `withheld_argument_keys` or `withheld_result_keys`. Pass `reda
 
 ## Best effort or fail-closed
 
-By default each event is handed to `client.asubmit`: it returns once the evidence is safe on your machine
-and sends in the background. A capture that fails is logged by its type, never with content, the run goes
-on, and the record stays in `pending()` until it is sent again.
+By default each event is handed to a thread of `tallwright-cloud`'s own, which keeps its evidence and
+sends it in the background (`client.submit`), so the run waits on neither the disk nor the network. A
+capture that fails is logged by its type, never with content, the run goes on, and the record stays in
+`pending()` until it is sent again.
 
 ```python
 TallwrightHooks(tallwright.recorder, fail_closed=True, actor_authority="role:payments-agent")
@@ -72,7 +73,7 @@ a person.
 ## Many end customers
 
 ```python
-with tallwright.customer("4711"):  # your own id for the end customer
+with tallwright.customer("4711", name="Acme Dental"):  # your own id for the end customer, and its name
     await Runner.run(agent, prompt)
 ```
 

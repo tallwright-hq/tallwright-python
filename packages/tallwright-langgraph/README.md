@@ -54,10 +54,10 @@ left out is named in `omitted_message_fields`, and named credential keys (`api_k
 
 ## Best effort or fail-closed
 
-By default each event is handed to `client.submit`: it returns once the evidence is safe on your machine
-and sends in the background, so the agent never waits on the network. A capture that fails is logged by
-its type, never with content, the agent keeps serving, and the record stays in `pending()` until it is
-sent again.
+By default each event is handed to a thread of `tallwright-cloud`'s own, which keeps its evidence and
+sends it in the background (`client.submit`), so the agent waits on neither the disk nor the network. A
+capture that fails is logged by its type, never with content, the agent keeps serving, and the record
+stays in `pending()` until it is sent again.
 
 ```python
 TallwrightMiddleware(tallwright.recorder, fail_closed=True, actor_authority="role:payments-agent")
@@ -73,7 +73,7 @@ middleware in `create_agent(..., middleware=[...])`, last: `init()` then adds no
 One agent process that serves many end customers records each run into that customer's Environment:
 
 ```python
-with tallwright.customer("4711"):  # your own id for the end customer
+with tallwright.customer("4711", name="Acme Dental"):  # your own id for the end customer, and its name
     agent.invoke(inputs)
 ```
 

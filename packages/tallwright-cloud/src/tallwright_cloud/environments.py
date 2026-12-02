@@ -29,6 +29,7 @@ from collections.abc import Callable
 from types import TracebackType
 from typing import Self
 
+from . import handoff
 from .client import Problem, Provision, Tallwright
 from .errors import EvidenceError
 from .ids import checked_ref
@@ -109,7 +110,9 @@ class Environments:
             self._clients.pop(checked_ref(customer_ref), None)
 
     def flush(self, timeout: float | None = 30.0) -> Flushed:
-        """Wait up to ``timeout`` seconds for what every customer's client submitted; what is still to be sent."""
+        """Wait up to ``timeout`` seconds for what every customer's client submitted, what the integrations handed
+        over first (``handoff.py``); what is still to be sent."""
+        handoff.drain(timeout)
         return self._sender.flush(timeout)
 
     def close(self, timeout: float | None = 10.0) -> Flushed:

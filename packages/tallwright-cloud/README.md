@@ -53,13 +53,19 @@ tallwright-run python agent.py
 ```
 
 Called directly, the OpenAI client's `chat.completions.create` and `responses.create` and the Anthropic
-client's `messages.create`, sync and async, record what the model received as context, before the call,
-and each tool call the answer asks for as an action named by the tool, its arguments with credential
-keys withheld. Reasoning is never recorded. Two limits: a streamed answer (`stream=True`) is not read,
-so only its request is recorded, and `parse`, `messages.stream` and `with_streaming_response` are not
-recorded at all. Under an OpenTelemetry instrumentation of those clients whose spans `tallwright-otel`
-records (LiveKit Agents' among them), a call is recorded twice, once by each: there, use
-`init(integrations=False)` and the integration you want in its explicit form.
+client's `messages.create`, sync and async, record what the model received as context, a call that
+raised included, and each tool call the answer asks for as an action named by the tool, its arguments
+with credential keys withheld. Reasoning is never recorded. Two limits: a streamed answer
+(`stream=True`) is not read, so only its request is recorded, and `parse`, `messages.stream` and
+`with_streaming_response` are not recorded at all. A call made under a model span that `tallwright-otel`
+records, LiveKit Agents' `llm_request` or the span of an OpenTelemetry instrumentation of the client, is
+left to that span, so it is recorded once.
+
+Nothing an integration records is written or sent on the thread that made the call. That thread copies
+what the call received and returned into a queue, and returns; a thread of this package's own writes the
+evidence, to a directory or a bucket, and sends it. `tallwright.flush()` and `tallwright.close()` wait for
+that queue too, and so does the end of the process, for up to 10 seconds. While 4096 records wait to be
+written, the next one is not recorded, and the log says so.
 
 `tallwright.submit` and `tallwright.capture` record with the current
 customer's client, `tallwright.current()`, and everything below about `client` is about that client.
@@ -103,33 +109,102 @@ every exhibit. Name events, kinds and rules in them, never people: the client re
 ## Evidence that outlives the process
 
 The evidence is the only copy of the content and of the salt that opens its address. Lose it and the
-record can never be opened again, by anybody.
+record can never be opened again, by anybody. Keep it on a volume that outlives the process, or in
+[a bucket of your own](#your-own-bucket).
 
 - A directory (`LocalEvidence`, or a path): on Linux the client refuses, by default, a directory on a
   file system that ends with its container (`overlay`, `tmpfs` and their kind), because a pod or a
-  serverless instance loses it on its next restart. Put it on a volume that outlives the process.
-- A bucket of anything that speaks S3 (`S3Evidence`), through an S3 client you make, so this package
-  depends on no SDK of anybody's:
-
-  ```python
-  import boto3
-  import tallwright_cloud as tallwright
-  from tallwright_cloud import S3Evidence
-
-  tallwright.init(evidence=S3Evidence(boto3.client("s3"), "acme-evidence", prefix="tallwright"))
-  ```
-
-  Every object is created only if absent (`If-None-Match: *`), so nothing is ever replaced; a botocore
-  older than S3's conditional writes (August 2024) cannot send that, and is refused when the store is
-  made. A bucket that ignores the condition would replace a salt without a word: `evidence.check()` and
-  `tallwright-cloud doctor` write a probe twice and report it, and report credentials without
-  `s3:ListBucket`, without which a record still to be sent cannot be found. Encryption at rest,
-  versioning, object lock and who may read the bucket are yours to set.
+  serverless instance loses it on its next restart. In a container, a directory on the container's own
+  root of any other kind is kept, and `init()` warns once that it ends with the container.
+- A bucket of anything that speaks S3 (`S3Evidence`): every object is created only if absent
+  (`If-None-Match: *`), so nothing is ever replaced; a botocore older than S3's conditional writes
+  (August 2024) cannot send that, and is refused when the store is made.
 
 Nothing is ever overwritten, in either store. A record pending under one key is never sent with
 another: two Environments whose evidence was pointed at one place by mistake each send only their
 own. After a key was replaced for the same Environment, `client.resend(record_id, adopt=True)` sends
 a record that was pending under the old one.
+
+## Your own bucket
+
+```bash
+pip install "tallwright-cloud[s3]"
+```
+
+1. Create a bucket. Versioning and object lock are your choice: the client never replaces an object
+   either way, and either one keeps a deletion from being the end of a record. Encryption at rest and
+   who may read the bucket are yours to set too.
+2. Give the agent credentials that may `s3:PutObject`, `s3:GetObject`, `s3:ListBucket` and
+   `s3:DeleteObject` (for the client's own markers) on it. They reach the client the way they reach any
+   program that uses boto3: the environment, the role of the instance, task or pod, or a profile.
+3. Set `TALLWRIGHT_EVIDENCE` to the bucket, and a prefix if you like. A service that speaks S3 is
+   reached through boto3's own `AWS_ENDPOINT_URL_S3`.
+
+AWS:
+
+```bash
+export TALLWRIGHT_EVIDENCE=s3://acme-evidence/tallwright
+export AWS_DEFAULT_REGION=eu-central-1
+```
+
+Hetzner Object Storage, with an S3 key pair of the project, at the bucket's location:
+
+```bash
+export TALLWRIGHT_EVIDENCE=s3://acme-evidence/tallwright
+export AWS_ENDPOINT_URL_S3=https://fsn1.your-objectstorage.com AWS_DEFAULT_REGION=fsn1
+export AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=…
+```
+
+Cloudflare, with the S3 credentials of an API token:
+
+```bash
+export TALLWRIGHT_EVIDENCE=s3://acme-evidence/tallwright
+export AWS_ENDPOINT_URL_S3=https://<account-id>.r2.cloudflarestorage.com AWS_DEFAULT_REGION=auto
+export AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=…
+```
+
+`init()` checks the bucket once, before anything is recorded, and refuses one that fails: a bucket that
+replaces what it was told to create only if absent would replace a salt without a word, and
+credentials without `s3:ListBucket` could not find a record still to be sent. `tallwright-cloud doctor`
+runs the same check. `init(evidence="s3://acme-evidence/tallwright")` does what the variable does, and
+`S3Evidence` takes an S3 client you made yourself:
+
+```python
+import boto3
+import tallwright_cloud as tallwright
+from tallwright_cloud import S3Evidence
+
+tallwright.init(evidence=S3Evidence(boto3.client("s3"), "acme-evidence", prefix="tallwright"))
+```
+
+## Deploy
+
+Two settings travel with the program: `TALLWRIGHT_KEY`, kept as a secret, and where the evidence is
+kept. In a container, `./tallwright-evidence` is in the container's own file system and ends with it:
+put it on a volume, or in [your own bucket](#your-own-bucket).
+
+**Docker.** The key from your shell, the evidence on a named volume:
+
+```bash
+docker run -e TALLWRIGHT_KEY -e TALLWRIGHT_EVIDENCE=/data/evidence -v tallwright-evidence:/data/evidence my-agent
+```
+
+**Coolify.** Under the application's Environment Variables, add `TALLWRIGHT_KEY` and
+`TALLWRIGHT_EVIDENCE=/data/evidence`, and under Persistent Storage a volume mounted at `/data/evidence`.
+With `TALLWRIGHT_EVIDENCE=s3://…` instead, no volume is needed.
+
+**Kubernetes.** The key from a Secret, the evidence in a bucket every replica reaches, with the pod's own
+credentials for it (its service account's role, or the variables boto3 reads). A volume claim mounted
+where `TALLWRIGHT_EVIDENCE` points works too.
+
+```yaml
+env:
+  - name: TALLWRIGHT_KEY
+    valueFrom:
+      secretKeyRef: {name: tallwright, key: recording-key}
+  - name: TALLWRIGHT_EVIDENCE
+    value: s3://acme-evidence/tallwright
+```
 
 ## Many end customers
 
@@ -140,11 +215,13 @@ own evidence:
 import tallwright_cloud as tallwright
 tallwright.init()  # first, before your agent framework is imported
 
-with tallwright.customer("4711"):  # your own id for the end customer
+with tallwright.customer("4711", name="Acme Dental"):  # your own id for the end customer, and its name
     tallwright.submit({"slot": "09:00"}, action_type="appointment.booked")
 ```
 
-Everything recorded inside the block is that customer's, under a key derived for it from the recording
+`name=` is optional: it is what the backoffice calls the Environment the customer's first record makes,
+which is otherwise called by the id. The id stays the key and the folder. Everything recorded inside the
+block is that customer's, under a key derived for it from the recording
 key (`fk_` and an HMAC-SHA256 of its id under the recording key), so the recording key itself never
 reaches the door. The first record of a customer whose Environment the door does not know yet makes
 it: the client asks the backoffice (`POST /v1/customers`, with the recording key) for that customer's
@@ -152,7 +229,7 @@ Environment, which the backoffice makes with every check a new Environment meets
 when there is one already, and the record is sent again, the same bytes. A refusal the backoffice
 states, such as your company's details before a fourth Environment, or an Environment of that customer
 you closed, is read as a 401 with its sentence: `capture` raises `Unauthorized`, and in the background
-it is reported and the records stay pending. An answer that decides nothing leaves the record pending. Outside any block, records are for the customer `default`; `tallwright.set_customer(id)`
+it is reported and the records stay pending. An answer that decides nothing leaves the record pending. Outside any block, records are for the customer `default`; `tallwright.set_customer(id, name=…)`
 names the customer for the rest of a request or task where a block is awkward, and a thread you start
 yourself sees neither. The integrations `init()` turns on record with `tallwright.recorder`, the current
 customer's client, so one serves every customer: run the agent inside the block.

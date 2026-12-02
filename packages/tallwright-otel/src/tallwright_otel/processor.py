@@ -47,10 +47,11 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
+from opentelemetry import trace
 from opentelemetry.context import Context
 from opentelemetry.sdk.trace import ReadableSpan, Span, SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON
-from tallwright_cloud import Tallwright
+from tallwright_cloud import Tallwright, hub
 from tallwright_cloud.hub import resolved
 from tallwright_core.redact import CREDENTIAL_KEYS, scrub
 
@@ -177,13 +178,19 @@ class TallwrightSpanProcessor(SpanProcessor):
             self._empty()
 
     def on_start(self, span: Span, parent_context: Context | None = None) -> None:
-        """Nothing: the attributes an event is made of are set while the span runs."""
+        """Says, where a model call's span starts, that this processor records the call: the OpenAI or Anthropic
+        client an instrumentation wraps then leaves it to the span (``tallwright_cloud.hub.note_recorded``).
+        Nothing else: the attributes an event is made of are set while the span runs."""
+        if (span.attributes or {}).get("gen_ai.operation.name") in INFERENCE:
+            hub.note_recorded()
 
     def on_end(self, span: ReadableSpan) -> None:
         """Copies what the span's records are made of and queues it, on the caller's thread; nothing more."""
         attributes = dict(span.attributes or {})
         operation = attributes.get("gen_ai.operation.name")
-        if operation != "execute_tool" and operation not in INFERENCE:
+        if operation in INFERENCE:
+            hub.note_recorded()  # its name may have been set after it started
+        elif operation != "execute_tool":
             return
         try:
             client = resolved(self._client)
@@ -330,6 +337,18 @@ class TallwrightSpanProcessor(SpanProcessor):
         )
 
 
+def recording_span() -> str | None:
+    """``"opentelemetry"`` when the span current here is a model call's that a :class:`TallwrightSpanProcessor`
+    records: recording, an inference operation, on a provider that has one (LiveKit's ``llm_request``, an
+    instrumentation's ``chat``). Asked by ``tallwright_cloud`` where the OpenAI or Anthropic client is called
+    directly, so the call is recorded once, by its span."""
+    span = trace.get_current_span()
+    if not span.is_recording() or (getattr(span, "attributes", None) or {}).get("gen_ai.operation.name") not in INFERENCE:
+        return None
+    held = getattr(getattr(span, "_span_processor", None), "_span_processors", ())
+    return "opentelemetry" if any(isinstance(one, TallwrightSpanProcessor) for one in held) else None
+
+
 def installed(provider: TracerProvider) -> TallwrightSpanProcessor | None:
     """The :class:`TallwrightSpanProcessor` ``provider`` hands its spans to, if it has one.
 
@@ -364,6 +383,7 @@ def install(
     held = installed(provider)
     if held is not None:
         return held
+    hub.recorded_elsewhere(recording_span)
     if provider.sampler is not ALWAYS_ON:
         raise SamplerDropsSpans(
             f"the provider samples with {provider.sampler.get_description()}, which can drop a span, and a dropped "

@@ -36,7 +36,7 @@ from .client import Tallwright
 from .errors import TallwrightError
 from .evidence import DISCLOSURE, LINE, RECEIPT, REFUSED, Evidence
 from .ids import checked_record_id, gaps
-from .store import EvidenceStore, LocalEvidence, S3Evidence, _exclusive, walk
+from .store import EvidenceStore, LocalEvidence, _exclusive, s3_evidence, walk
 
 #: The interpreters this package is tested on, in order: its classifiers, and the CI's.
 SUPPORTED = ((3, 11), (3, 12), (3, 13))
@@ -47,12 +47,10 @@ def _store(where: str | None, *, ephemeral_ok: bool = False) -> EvidenceStore:
     if not where:
         raise SystemExit("tallwright-cloud: no evidence: --evidence or TALLWRIGHT_EVIDENCE")
     if where.startswith("s3://"):
-        bucket, _, prefix = where[len("s3://") :].partition("/")
         try:
-            import boto3  # noqa: PLC0415 - optional, the integrator's
-        except ImportError:
-            raise SystemExit("tallwright-cloud: evidence in a bucket is read with boto3, which is not installed") from None
-        return S3Evidence(boto3.client("s3"), bucket, prefix=prefix)
+            return s3_evidence(where)
+        except ValueError as missing:
+            raise SystemExit(f"tallwright-cloud: {missing}") from None
     if not Path(where).is_dir():
         raise FileNotFoundError(
             f"no evidence directory at {where}: a client makes it when it is made with this path, and these "

@@ -42,15 +42,16 @@ The explicit form still works: `processor = install(provider, tallwright.recorde
 processor, whichever added it: `install` on a provider that has one returns it, and `init()` adds none to
 it.
 
-**Recorded twice, once by each:** an OpenAI or Anthropic client called directly, under an OpenTelemetry
-instrumentation of that client whose spans this processor records (LiveKit Agents' among them).
-`tallwright-cloud` records such a call itself, and the span is recorded here too. There, use
-`init(integrations=False)` and the integration you want in its explicit form: this one by `install`.
+**Recorded once:** an OpenAI or Anthropic client called directly, under a model span this processor
+records (LiveKit Agents' `llm_request`, or the `chat` span an OpenTelemetry instrumentation of the client
+starts inside the call), is left to the span: `tallwright-cloud` does not record that call itself. A
+span of a provider without this processor, or one that is no model call's, leaves the call to
+`tallwright-cloud`.
 
 ## Many end customers
 
 ```python
-with tallwright.customer("4711"):  # your own id for the end customer
+with tallwright.customer("4711", name="Acme Dental"):  # your own id for the end customer, and its name
     ...  # the agent's turn: each span that ends in here is recorded for this customer
 ```
 

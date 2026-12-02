@@ -54,7 +54,7 @@ from .receipt import Receipt
 from .sender import Flushed
 from .store import EvidenceStore, LocalEvidence, S3Evidence
 
-__version__ = "1.0.0rc6"
+__version__ = "1.0.0rc7"
 
 __all__ = [
     "init",

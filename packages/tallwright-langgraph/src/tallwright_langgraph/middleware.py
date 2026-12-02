@@ -19,10 +19,10 @@ receipt are the client's; the projection is :mod:`tallwright_langgraph.projectio
 - The model call runs inside ``tallwright_cloud.hub.recorded_by("langgraph")``: the OpenAI or Anthropic
   client the chat model calls underneath is not recorded a second time by ``tallwright_cloud.init()``.
 
-**Best effort by default, fail-closed when asked.** By default every event is handed to
-``client.submit``, which returns once the evidence is safe and sends in the background, so the agent
-never waits on the network; a failure is logged by its type, never with content, and the agent keeps
-serving. With ``fail_closed=True`` an action is handed to ``client.capture`` before the tool runs, and a
+**Best effort by default, fail-closed when asked.** By default every event is handed to a thread of
+the SDK's own (``tallwright_cloud.handoff``), which keeps its evidence and sends it, so the agent waits
+for neither the disk nor the network, an evidence bucket's included; a failure is logged by its type,
+never with content, and the agent keeps serving. With ``fail_closed=True`` an action is handed to ``client.capture`` before the tool runs, and a
 capture the door did not confirm raises before the tool runs; any other failure raises too.
 
 **Install it LAST in** ``middleware=[...]``. LangChain composes middleware outermost first, and this one
@@ -39,7 +39,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse, ToolCallRequest
-from tallwright_cloud import Flushed, Tallwright
+from tallwright_cloud import Flushed, Tallwright, handoff, hub
 from tallwright_cloud.hub import recorded_by
 from tallwright_core.redact import CREDENTIAL_KEYS
 
@@ -91,7 +91,8 @@ class TallwrightMiddleware(AgentMiddleware):  # type: ignore[misc]  # AgentMiddl
         return [name for client in self._used.values() for name in client.pending()]
 
     def flush(self, timeout: float | None = 30.0) -> list[Flushed]:
-        """Wait for what was submitted, client by client (``client.flush()``), at the end of a run."""
+        """Wait for what was handed over and submitted, client by client (``client.flush()``), at the end of a run."""
+        handoff.drain(timeout)
         return [client.flush(timeout) for client in self._used.values()]
 
     # -- one event ------------------------------------------------------------------------------
@@ -114,10 +115,10 @@ class TallwrightMiddleware(AgentMiddleware):  # type: ignore[misc]  # AgentMiddl
         try:
             content, action_type = build()
             client = self._of(runtime)
-            if action_type is not None and self._fail_closed:
-                client.capture(content, action_type=action_type, actor_authority=self._authority)
+            if not self._fail_closed:
+                handoff.hand(what, hub.bound(client), lambda: [(content, action_type)], self._authority)
             elif action_type is not None:
-                client.submit(content, action_type=action_type, actor_authority=self._authority)
+                client.capture(content, action_type=action_type, actor_authority=self._authority)
             else:
                 client.submit(content)
         except Exception as failed:  # noqa: BLE001 - best effort must not stop the agent, and says so
@@ -127,10 +128,10 @@ class TallwrightMiddleware(AgentMiddleware):  # type: ignore[misc]  # AgentMiddl
         try:
             content, action_type = build()
             client = self._of(runtime)
-            if action_type is not None and self._fail_closed:
-                await client.acapture(content, action_type=action_type, actor_authority=self._authority)
+            if not self._fail_closed:
+                handoff.hand(what, hub.bound(client), lambda: [(content, action_type)], self._authority)
             elif action_type is not None:
-                await client.asubmit(content, action_type=action_type, actor_authority=self._authority)
+                await client.acapture(content, action_type=action_type, actor_authority=self._authority)
             else:
                 await client.asubmit(content)
         except Exception as failed:  # noqa: BLE001 - best effort must not stop the agent, and says so

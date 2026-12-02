@@ -1,5 +1,31 @@
 # Changelog
 
+## tallwright-cloud 1.0.0rc7, tallwright-langgraph 0.1.4, tallwright-mcp 0.1.4, tallwright-openai-agents 0.1.4, tallwright-otel 0.1.5
+
+`pip install tallwright-cloud==1.0.0rc7`; evidence in a bucket of your own with the extra, `pip install
+"tallwright-cloud[s3]"`. `tallwright-core` 0.1.1 is unchanged.
+
+- `tallwright-cloud`: a bucket of your own. `TALLWRIGHT_EVIDENCE=s3://bucket/prefix`, or
+  `init(evidence="s3://…")`, keeps the evidence in it through boto3, with boto3's own credentials and,
+  for a service that speaks S3, its own `AWS_ENDPOINT_URL_S3`. `init()` checks the bucket once and
+  refuses one that fails; without boto3 the refusal names `pip install "tallwright-cloud[s3]"`.
+- `tallwright-cloud`: in a container, an evidence directory on the container's own root that is not
+  refused already is warned about once at `init()`: it ends with the container. Mount a volume there, or
+  use a bucket.
+- `tallwright-cloud`: nothing an integration records is written or sent on the thread that made the
+  call. That thread copies what the call received and returned into a queue; a thread of the SDK's own
+  keeps the evidence and sends it. `flush()`, `close()` and the end of the process wait for it. This holds
+  for the OpenAI and Anthropic clients, sync and async, LangGraph, the OpenAI Agents SDK and MCP.
+- `tallwright-cloud`: `tallwright.customer(id, name=…)` and `set_customer(id, name=…)`. The name is
+  what the backoffice calls the Environment the customer's first record makes; the id stays the key
+  and the folder.
+- `tallwright-otel` 0.1.5: an OpenAI or Anthropic call under a model span this processor records,
+  LiveKit Agents' `llm_request` or an instrumentation's `chat` span, is left to the span and recorded
+  once.
+- `tallwright-langgraph`, `tallwright-openai-agents` and `tallwright-mcp` 0.1.4: their best-effort
+  records are handed to the SDK's own thread.
+- All four require `tallwright-cloud>=1.0.0rc7`.
+
 ## tallwright-cloud 1.0.0rc6, tallwright-langgraph 0.1.3, tallwright-mcp 0.1.3, tallwright-openai-agents 0.1.3, tallwright-otel 0.1.4
 
 `pip install tallwright-cloud==1.0.0rc6`; an integration as an extra, `pip install

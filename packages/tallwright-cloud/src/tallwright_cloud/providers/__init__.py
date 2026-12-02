@@ -6,9 +6,13 @@ installed. Here :func:`~tallwright_cloud.init` turns them on (``auto.KNOWN``), a
 replaced, on its class, by one that hands the recorder:
 
 - what the model received (the model, the messages or the input, the instructions, the tools offered, by name),
-  as context, before the call is made, so a call that fails is still on record;
+  as context, a call that raised included;
 - each tool call the model's answer asks for, as an action: ``action_type`` is the tool's name, and the content
   its arguments, as the JSON object they spell, with named credential keys withheld and their paths named.
+
+**Nothing waits on the caller's thread.** After the call returns, the caller's thread copies the request's lists
+and queues the call (``handoff.py``); the records are projected, written and sent by a thread of the SDK's own.
+An event loop is never blocked by a write, and a turn gains no round trip, an S3 ``PUT`` included.
 
 **Reasoning is never recorded.** What is committed to is an allowlist, as in the framework integrations: a
 message's named fields, the content-part and input-item types named in each client's module. A provider's
@@ -19,10 +23,14 @@ they were is named, so a reader can tell "left out" from "never there".
 handed back as it came: the answer arrives in pieces, after ``create`` has returned, and what the model asked for
 in it is not recorded here. A framework integration records the tool calls of a streamed run.
 
+**Recorded once.** A model call another integration records is left to it: one made inside a framework whose
+integration records it (:func:`~tallwright_cloud.hub.recorded_by`), and one under a span ``tallwright-otel``
+records, whether the span was current when the call was made (LiveKit's) or started inside it by an
+instrumentation of the client (:func:`~tallwright_cloud.hub.note_recorded`). Turned on twice, each ``create`` is
+wrapped once.
+
 **Best effort.** A recording that fails is logged by its type, never with content, and the call goes on; what
-the client itself raises is raised unchanged. A model call made inside a framework whose integration records it
-(:func:`~tallwright_cloud.hub.recorded_by`) is left to that integration, so one call is not recorded twice.
-Turned on twice, each ``create`` is wrapped once.
+the client itself raises is raised unchanged.
 """
 
 from __future__ import annotations
@@ -36,7 +44,7 @@ from typing import Any
 
 from tallwright_core.redact import CREDENTIAL_KEYS, scrub
 
-from .. import hub
+from .. import handoff, hub
 
 LOG = logging.getLogger("tallwright_cloud")
 
@@ -124,43 +132,42 @@ def parts(content: Any, allowed: frozenset[str], omitted: str, path: str) -> tup
     return out, left
 
 
-def _hand(client: Any, what: str, build: Callable[[], list[tuple[dict[str, Any], str | None]]]) -> None:
-    try:
-        for content, action_type in build():
-            if action_type is None:
-                client.submit(content)
-            else:
-                client.submit(content, action_type=action_type)
-    except Exception as failed:  # noqa: BLE001 - best effort must not stop the call, and says so
-        LOG.warning("%s was not recorded: %s; the call goes on (best effort)", what, type(failed).__name__)
-
-
-async def _ahand(client: Any, what: str, build: Callable[[], list[tuple[dict[str, Any], str | None]]]) -> None:
-    try:
-        for content, action_type in build():
-            if action_type is None:
-                await client.asubmit(content)
-            else:
-                await client.asubmit(content, action_type=action_type)
-    except Exception as failed:  # noqa: BLE001 - best effort must not stop the call, and says so
-        LOG.warning("%s was not recorded: %s; the call goes on (best effort)", what, type(failed).__name__)
-
-
 def _streamed(kwargs: Mapping[str, Any]) -> bool:
     return kwargs.get("stream") is True
 
 
+def _snapshot(kwargs: Mapping[str, Any]) -> dict[str, Any]:
+    """The request as it is now, its lists copied: a conversation the caller appends the answer to after the call
+    is recorded as the model received it, though the record is made later, on the SDK's thread."""
+    return {key: list(value) if isinstance(value, list) else value for key, value in kwargs.items()}
+
+
+def _hand(client: Any, context: Context, actions: Actions, kwargs: Mapping[str, Any], answer: Any, raised: bool) -> None:
+    """Hand the call to the SDK's thread (``handoff.py``): what the model received, and, for an answer that came
+    whole, what it asks for. All that happens here is a copy and a queue."""
+    request = _snapshot(kwargs)
+
+    def build() -> list[tuple[Any, str | None]]:
+        made: list[tuple[Any, str | None]] = [(context(request), None)]
+        if not raised and not _streamed(request):  # a stream is handed back unread (see the module's docstring)
+            made += actions(answer)
+        return made
+
+    try:
+        handoff.hand("a model call", hub.bound(client), build)
+    except Exception as failed:  # noqa: BLE001 - best effort must not stop the call, and says so
+        LOG.warning("a model call was not recorded: %s; the call goes on (best effort)", type(failed).__name__)
+
+
 def patch(owner: Any, client: Any, context: Context, actions: Actions) -> None:
-    """``owner.create`` hands ``client`` what each call received and what its answer asks for; once."""
+    """``owner.create`` hands ``client`` what each call received and what its answer asks for; once.
+
+    Decided after the call, so a span another integration records it by, started inside the call by an
+    instrumentation of the client, is seen too (:func:`~tallwright_cloud.hub.note_recorded`).
+    """
     original = owner.create
     if getattr(original, MARK, False):
         return
-
-    def requested(kwargs: Mapping[str, Any]) -> Callable[[], list[tuple[dict[str, Any], str | None]]]:
-        return lambda: [(context(kwargs), None)]
-
-    def asked(answer: Any) -> Callable[[], list[tuple[dict[str, Any], str | None]]]:
-        return lambda: list(actions(answer))
 
     # Unwrapped: a client may decorate its async `create` with a plain function that returns the coroutine.
     if inspect.iscoroutinefunction(inspect.unwrap(original)):
@@ -169,10 +176,15 @@ def patch(owner: Any, client: Any, context: Context, actions: Actions) -> None:
         async def acreate(self: Any, *args: Any, **kwargs: Any) -> Any:
             if hub.framework() is not None:
                 return await original(self, *args, **kwargs)
-            await _ahand(client, "a model call's context", requested(kwargs))
-            answer = await original(self, *args, **kwargs)
-            if not _streamed(kwargs):  # a stream is handed back unread (see the module's docstring)
-                await _ahand(client, "a tool call the model asked for", asked(answer))
+            before = hub.noted()
+            try:
+                answer = await original(self, *args, **kwargs)
+            except BaseException:
+                if hub.noted() == before:
+                    _hand(client, context, actions, kwargs, None, raised=True)
+                raise
+            if hub.noted() == before:
+                _hand(client, context, actions, kwargs, answer, raised=False)
             return answer
 
         made: Any = acreate
@@ -182,10 +194,15 @@ def patch(owner: Any, client: Any, context: Context, actions: Actions) -> None:
         def create(self: Any, *args: Any, **kwargs: Any) -> Any:
             if hub.framework() is not None:
                 return original(self, *args, **kwargs)
-            _hand(client, "a model call's context", requested(kwargs))
-            answer = original(self, *args, **kwargs)
-            if not _streamed(kwargs):  # a stream is handed back unread (see the module's docstring)
-                _hand(client, "a tool call the model asked for", asked(answer))
+            before = hub.noted()
+            try:
+                answer = original(self, *args, **kwargs)
+            except BaseException:
+                if hub.noted() == before:
+                    _hand(client, context, actions, kwargs, None, raised=True)
+                raise
+            if hub.noted() == before:
+                _hand(client, context, actions, kwargs, answer, raised=False)
             return answer
 
         made = create

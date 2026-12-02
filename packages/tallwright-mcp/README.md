@@ -53,9 +53,10 @@ with each path in `withheld_argument_keys` or `withheld_result_keys`. Pass `reda
 
 ## Best effort or fail-closed
 
-By default each event is handed to `client.submit`: it returns once the evidence is safe on your machine
-and sends in the background. A capture that fails is logged by its type, never with content, the call
-goes on, and the record stays in `client.pending()` until it is sent again.
+By default each event is handed to a thread of `tallwright-cloud`'s own, which keeps its evidence and
+sends it in the background (`client.submit`), so the call waits on neither the disk nor the network. A
+capture that fails is logged by its type, never with content, the call goes on, and the record stays in
+`client.pending()` until it is sent again.
 
 ```python
 instrument(session, client=tallwright.recorder, server="payments", fail_closed=True, actor_authority="role:payments-agent")
@@ -69,7 +70,7 @@ Tallwright did not confirm raises before the tool is called. It is the explicit 
 ## Many end customers
 
 ```python
-with tallwright.customer("4711"):  # your own id for the end customer
+with tallwright.customer("4711", name="Acme Dental"):  # your own id for the end customer, and its name
     await session.call_tool("refund", {"ticket": "8812"})
 ```
 

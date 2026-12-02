@@ -63,7 +63,7 @@ from typing import Self
 
 from tallwright_core.canonical import canonicalize
 
-from . import exhibit, transport
+from . import exhibit, handoff, transport
 from .commit import Commitment, Refusal
 from .errors import (
     AccountClosed,
@@ -538,7 +538,12 @@ class Tallwright:
         self._sender.put(self, names)
 
     def flush(self, timeout: float | None = 30.0) -> Flushed:
-        """Wait up to ``timeout`` seconds for what was submitted; what is still to be sent, and why."""
+        """Wait up to ``timeout`` seconds for what was submitted; what is still to be sent, and why.
+
+        First for what the integrations handed to the SDK's own thread to record (``handoff.py``), so a record
+        made in a turn is submitted before this waits for the sending.
+        """
+        handoff.drain(timeout)
         if self._sender is None:
             return Flushed(0)
         return self._sender.flush(timeout, self)

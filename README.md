@@ -37,15 +37,16 @@ SDK itself, with nothing more to install.
   it does not come. `submit()` returns once the evidence is safe and sends in the background, for
   an agent that must not wait on the network. Both have async forms.
 - **Keeps the evidence before it sends.** The content and its salt are written to your evidence
-  store first: a local directory, or a bucket of anything that speaks S3. Nothing in it is ever
-  overwritten.
+  store first: a local directory, or a bucket of your own that speaks S3
+  (`TALLWRIGHT_EVIDENCE=s3://bucket/prefix`). Nothing in it is ever overwritten, and nothing is written
+  or sent on the thread of the call an integration records.
 - **Loses no record quietly.** A lost answer is sent again byte for byte, and a record Tallwright
   already holds is never written twice. A record that is never confirmed stays pending, listed by
   its client's `pending()`, until it is sent again.
 - **One key, one Environment per end customer.** Your account's recording key records for every
-  end customer; `with tallwright.customer("4711"):` names whose records follow, and each customer
-  gets its own Environment, key and evidence, made on its first record, all through one sending
-  thread.
+  end customer; `with tallwright.customer("4711", name="Acme Dental"):` names whose records follow,
+  and each customer gets its own Environment, key and evidence, made on its first record, all
+  through one sending thread.
 - **Takes the exhibit** of a record, with an export key or the one-time link the backoffice gives.
 - **Connects in the browser.** `tallwright-cloud setup` writes your recording key into `.env`, which
   `tallwright.init()` reads; `tallwright-run python agent.py` records a program with no change to its
@@ -67,7 +68,7 @@ the log and runs the witness, and nothing here claims they are independent of ea
 ## Installation
 
 ```bash
-pip install tallwright-cloud==1.0.0rc6
+pip install tallwright-cloud==1.0.0rc7
 ```
 
 Python 3.11, 3.12 or 3.13. This is a release candidate: pin the version as shown. The SDK requires
