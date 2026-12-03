@@ -10,7 +10,8 @@
 - :mod:`tallwright_mcp.projection` is what a call becomes as content, the one decision an adapter makes;
   a self-hosted recorder commits to the same projection.
 
-It does not import the MCP SDK.
+It does not import the MCP SDK, and needs none to be imported: ``auto`` imports it when ``tallwright_cloud.init()``
+turns MCP on, which is once the program has imported it.
 """
 
 from __future__ import annotations
@@ -18,6 +19,6 @@ from __future__ import annotations
 from .automatic import auto
 from .session import NotInstrumentable, instrument
 
-__version__ = "0.1.4"
+__version__ = "0.1.5"
 
 __all__ = ["instrument", "NotInstrumentable", "auto"]

@@ -1,10 +1,11 @@
 # Changelog
 
-## tallwright-cloud 1.0.0rc8, tallwright-otel 0.1.6
+## tallwright-cloud 1.0.0rc9, tallwright-mcp 0.1.5, tallwright-otel 0.1.6
 
-`pip install tallwright-cloud==1.0.0rc8`. `tallwright-core` 0.1.1 and the other integrations are
-unchanged.
+`pip install tallwright-cloud==1.0.0rc9`. `tallwright-core` 0.1.1, `tallwright-langgraph` 0.1.4 and
+`tallwright-openai-agents` 0.1.4 are unchanged.
 
+- 1.0.0rc8 was tagged but never published. Everything below was meant for it and ships in 1.0.0rc9.
 - `tallwright-cloud`: the model's reply is sealed with its request. The OpenAI and Anthropic clients
   called directly now record what the model answered in the same context record as what it received,
   as `reply`: per choice, Chat Completions' content, refusal and finish reason; the Responses API's
@@ -33,6 +34,9 @@ unchanged.
   its input, LiveKit Agents' `llm_request` included, and LiveKit's telemetry is watched where the
   program imports it. It requires `tallwright-cloud>=1.0.0rc8`, and `tallwright-cloud[otel]` requires
   `tallwright-otel>=0.1.6`.
+- `tallwright-mcp` 0.1.5: `import tallwright_mcp` no longer needs the MCP SDK, as its README always said.
+  `auto` imports the SDK when `init()` turns MCP on, which happens once the program has imported it.
+  `tallwright-cloud[mcp]` requires `tallwright-mcp>=0.1.5`.
 
 ## tallwright-cloud 1.0.0rc7, tallwright-langgraph 0.1.4, tallwright-mcp 0.1.4, tallwright-openai-agents 0.1.4, tallwright-otel 0.1.5
 
