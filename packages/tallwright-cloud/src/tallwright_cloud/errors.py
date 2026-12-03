@@ -123,6 +123,17 @@ class EvidenceError(TallwrightError):
     """The evidence directory could not do its part. When it fails before sending, nothing was sent."""
 
 
+class TallwrightOff(TallwrightError, RuntimeError):
+    """Tallwright is off in this process: ``init()`` found no key, or met a start-up problem, and said so in the
+    log. Nothing is recorded, and the program runs. ``capture``, which promises a receipt, raises this rather
+    than return without one; ``why`` is what the log said at ``init()``."""
+
+    def __init__(self, why: str) -> None:
+        super().__init__(f"Tallwright is off, so nothing is recorded and no receipt can be given: {why}")
+        #: Why it is off, as ``init()`` logged it.
+        self.why = why
+
+
 class ExhibitError(TallwrightError):
     """No exhibit of a record in this evidence directory was handed over, by a link or for an export key.
     Nothing was filed."""

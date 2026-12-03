@@ -15,7 +15,9 @@ decides when to hand the client an event and what content to hand it, and nothin
 
 - an ``execute_tool`` span: the tool and its arguments as an action (``action_type`` = the tool's name),
   then what it returned, or the type of its error, as context;
-- a ``chat``, ``text_completion`` or ``generate_content`` span: what the model received, as context.
+- a ``chat``, ``text_completion`` or ``generate_content`` span: what the model received, and in the same
+  record what it answered (``gen_ai.output.messages``), as context. The answer is where a promise to a
+  customer stands, and the last one of a conversation has no next request to carry it.
 
 Each record carries the moment the span gives (``timestamp``), and its content names the trace and the
 span, so a record and the trace it came from can be found from each other.
@@ -25,7 +27,9 @@ this adapter records an action afterwards and can never stop one: it offers no f
 deployment that must not act unrecorded uses a framework adapter instead. A span that was not sampled
 never reaches any processor, so :func:`install` refuses a provider whose sampler can drop one; sample in
 your collector instead. Arguments, results and messages are opt-in in the conventions: what a span did
-not carry is named in ``absent``, never guessed.
+not carry is named in ``absent``, never guessed. The same part types are kept of the answer as of the
+input, a reasoning part left out and named in ``omitted_parts``, and named credential keys are withheld
+from both (``withheld_argument_keys``, ``withheld_reply_keys``).
 
 **Off the agent's thread.** A span ends on the thread that ran it, a voice agent's event loop among them,
 and writing a record's evidence takes the disk's time (``fsync``). So ``on_end`` copies what the records are
@@ -57,8 +61,11 @@ from tallwright_core.redact import CREDENTIAL_KEYS, scrub
 
 LOG = logging.getLogger("tallwright_otel")
 
-#: The operations whose spans carry what a model received.
+#: The operations whose spans carry what a model received, and what it answered.
 INFERENCE = frozenset({"chat", "text_completion", "generate_content"})
+#: Where an inference span carries the model's answer: the conventions' name, which LiveKit Agents (1.8) sets on
+#: its ``llm_request`` span too, once the stream has ended and before the span does.
+OUTPUT = "gen_ai.output.messages"
 
 #: The message parts committed to (the conventions' part types). A ``reasoning`` part, or a type that does
 #: not exist yet, is replaced by a marker and named in ``omitted_parts``.
@@ -318,18 +325,22 @@ class TallwrightSpanProcessor(SpanProcessor):
 
     def _inference(self, ended: _Ended) -> None:
         attributes = ended.attributes
-        wanted = ("gen_ai.system_instructions", "gen_ai.input.messages")
+        wanted = ("gen_ai.system_instructions", "gen_ai.input.messages", OUTPUT)
         messages, omitted = _parts(_value(attributes.get("gen_ai.input.messages")), "input_messages")
         instructions, dropped = _parts(_value(attributes.get("gen_ai.system_instructions")), "system_instructions")
+        output, unsaid = _parts(_value(attributes.get(OUTPUT)), "output_messages")
         messages, withheld = scrub(messages, self._keys)
+        output, kept_back = scrub(output, self._keys, path="output_messages")
         ended.client.submit(
             {
                 "operation": attributes.get("gen_ai.operation.name"),
                 "model": attributes.get("gen_ai.request.model"),
                 "system_instructions": instructions,
                 "input_messages": messages,
+                "output_messages": output,
                 "withheld_argument_keys": sorted(set(withheld)),
-                "omitted_parts": omitted + dropped,
+                "withheld_reply_keys": sorted(set(kept_back)),
+                "omitted_parts": omitted + dropped + unsaid,
                 "absent": [a for a in wanted if a not in attributes],
                 "span": ended.where,
             },

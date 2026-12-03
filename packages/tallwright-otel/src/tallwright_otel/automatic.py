@@ -11,6 +11,8 @@ processor to the tracer provider the application uses, and the application keeps
   (``README.md``, LiveKit Agents); one the application set already is never replaced.
 - A provider whose sampler can drop a span is left alone and said in the log: a dropped span is an action
   recorded nowhere (:func:`install`).
+- Nothing is imported for it: ``init()`` turns this on when the program imports OpenTelemetry's SDK, and LiveKit's
+  telemetry is watched where the program imports it (``tallwright_cloud.imports``).
 """
 
 from __future__ import annotations
@@ -22,11 +24,14 @@ from typing import Any
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON
+from tallwright_cloud import imports
 
 from .processor import install
 
 LOG = logging.getLogger("tallwright_otel")
 _MARK = "__tallwright_auto__"
+#: LiveKit Agents' telemetry, where its tracer and its ``set_tracer_provider`` are.
+LIVEKIT = "livekit.agents.telemetry"
 
 
 def _adopt(provider: object, client: Any) -> None:
@@ -61,13 +66,16 @@ def _watched(module: Any, client: Any) -> None:
 
 
 def auto(client: Any) -> None:
-    """GenAI spans from now on are recorded into ``client`` (``tallwright_cloud.recorder``)."""
+    """GenAI spans from now on are recorded into ``client`` (``tallwright_cloud.recorder``).
+
+    LiveKit's telemetry is turned on now if the program imported it, else when it does: it is never imported here.
+    """
     _adopt(trace.get_tracer_provider(), client)
     _watched(trace, client)
-    try:
-        from livekit.agents import telemetry  # type: ignore[import-not-found]  # only where LiveKit is installed
-    except ImportError:
-        return
+    imports.when_imported(LIVEKIT, lambda telemetry: _livekit(telemetry, client))
+
+
+def _livekit(telemetry: Any, client: Any) -> None:
     _watched(telemetry, client)
     held = getattr(getattr(telemetry, "tracer", None), "_tracer_provider", None)
     if isinstance(held, TracerProvider):

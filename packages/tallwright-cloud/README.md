@@ -31,6 +31,19 @@ Environment of its own ([many end customers](#many-end-customers)). The evidence
 `./tallwright-evidence` unless `init(evidence=…)` or `TALLWRIGHT_EVIDENCE` says otherwise: put it on a
 volume or in a bucket that outlives the process.
 
+## When init() cannot record
+
+`init()` never takes your program down. Without a key, Tallwright is off, as Sentry's SDK is without a
+DSN: one warning in the `tallwright_cloud` log says how to set the key, no integration is turned on,
+nothing is recorded, and your program runs. A start-up problem is logged as an error, in the words of the
+refusal, and leaves Tallwright off the same way: evidence it cannot keep (a directory on a file system
+that ends with its container, a bucket that fails its check) or a key or an address it cannot use.
+`tallwright-cloud doctor` reports the same problem.
+
+While Tallwright is off, `submit`, `flush`, `close` and `customer` do nothing. `capture` and
+`tallwright.current()` raise `TallwrightOff` instead, saying why: an action that must not run unrecorded
+does not run unrecorded.
+
 ## Recorded without a line of your own
 
 `init()` turns on, once per process, what it finds installed: the OpenAI and Anthropic clients called
@@ -44,7 +57,9 @@ pip install "tallwright-cloud[langgraph]"
 The others are `[openai-agents]`, `[mcp]` and `[otel]`. A framework installed without its integration is
 named in the `tallwright_cloud` log with the line that installs it. `tallwright.integrations()` names what
 was turned on; `init(integrations=False)` turns none on. A model call a framework's integration records
-is not recorded a second time by the OpenAI or Anthropic client underneath it.
+is not recorded a second time by the OpenAI or Anthropic client underneath it. `init()` imports none of
+them: each is turned on where your program imports it, at once if it already has, so on a voice agent's
+event loop `init()` waits for no import of a module the agent never uses.
 
 With no line in the program at all, `tallwright-run` calls `init()` at the start of every Python it starts:
 
@@ -53,11 +68,14 @@ tallwright-run python agent.py
 ```
 
 Called directly, the OpenAI client's `chat.completions.create` and `responses.create` and the Anthropic
-client's `messages.create`, sync and async, record what the model received as context, a call that
-raised included, and each tool call the answer asks for as an action named by the tool, its arguments
-with credential keys withheld. Reasoning is never recorded. Two limits: a streamed answer
-(`stream=True`) is not read, so only its request is recorded, and `parse`, `messages.stream` and
-`with_streaming_response` are not recorded at all. A call made under a model span that `tallwright-otel`
+client's `messages.create`, sync and async, record one context record per call: what the model received,
+and in the same record what it answered (`reply`), its text, a refusal and why it stopped. A call that
+raised is recorded with `reply` set to None. The reply is where a promise to a customer stands, and the
+last answer of a conversation has no next request to carry it. Each tool call the answer asks for is an
+action named by the tool, its arguments with credential keys withheld. Reasoning is never recorded, in
+the request or in the reply. Two limits: a streamed answer (`stream=True`) is not read, so only its
+request is recorded and `reply` is None, and `parse`, `messages.stream` and `with_streaming_response`
+are not recorded at all. A call made under a model span that `tallwright-otel`
 records, LiveKit Agents' `llm_request` or the span of an OpenTelemetry instrumentation of the client, is
 left to that span, so it is recorded once.
 
@@ -114,8 +132,9 @@ record can never be opened again, by anybody. Keep it on a volume that outlives 
 
 - A directory (`LocalEvidence`, or a path): on Linux the client refuses, by default, a directory on a
   file system that ends with its container (`overlay`, `tmpfs` and their kind), because a pod or a
-  serverless instance loses it on its next restart. In a container, a directory on the container's own
-  root of any other kind is kept, and `init()` warns once that it ends with the container.
+  serverless instance loses it on its next restart; `init()` logs that refusal as an error and records
+  nothing. In a container, a directory on the container's own root of any other kind is kept, and
+  `init()` warns once that it ends with the container.
 - A bucket of anything that speaks S3 (`S3Evidence`): every object is created only if absent
   (`If-None-Match: *`), so nothing is ever replaced; a botocore older than S3's conditional writes
   (August 2024) cannot send that, and is refused when the store is made.
@@ -163,10 +182,10 @@ export AWS_ENDPOINT_URL_S3=https://<account-id>.r2.cloudflarestorage.com AWS_DEF
 export AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=…
 ```
 
-`init()` checks the bucket once, before anything is recorded, and refuses one that fails: a bucket that
-replaces what it was told to create only if absent would replace a salt without a word, and
-credentials without `s3:ListBucket` could not find a record still to be sent. `tallwright-cloud doctor`
-runs the same check. `init(evidence="s3://acme-evidence/tallwright")` does what the variable does, and
+`init()` checks the bucket once, before anything is recorded, and refuses one that fails, as an error in
+the log, and Tallwright stays off: a bucket that replaces what it was told to create only if absent would
+replace a salt without a word, and credentials without `s3:ListBucket` could not find a record still to
+be sent. `tallwright-cloud doctor` runs the same check. `init(evidence="s3://acme-evidence/tallwright")` does what the variable does, and
 `S3Evidence` takes an S3 client you made yourself:
 
 ```python
@@ -187,6 +206,15 @@ put it on a volume, or in [your own bucket](#your-own-bucket).
 
 ```bash
 docker run -e TALLWRIGHT_KEY -e TALLWRIGHT_EVIDENCE=/data/evidence -v tallwright-evidence:/data/evidence my-agent
+```
+
+An image that runs as a user other than root makes the folder and gives it to that user, before `USER`.
+A new volume takes its owner from the folder in the image; without the folder it belongs to root, and
+the program cannot keep anything in it:
+
+```dockerfile
+RUN mkdir -p /data/evidence && chown app:app /data/evidence
+USER app
 ```
 
 **Coolify.** Under the application's Environment Variables, add `TALLWRIGHT_KEY` and
@@ -223,8 +251,8 @@ with tallwright.customer("4711", name="Acme Dental"):  # your own id for the end
 which is otherwise called by the id. The id stays the key and the folder. Everything recorded inside the
 block is that customer's, under a key derived for it from the recording
 key (`fk_` and an HMAC-SHA256 of its id under the recording key), so the recording key itself never
-reaches the door. The first record of a customer whose Environment the door does not know yet makes
-it: the client asks the backoffice (`POST /v1/customers`, with the recording key) for that customer's
+reaches the door. The first record of a customer whose Environment the door does not know yet (a 401,
+or the host's bare 404 for an account whose book is not there yet) makes it: the client asks the backoffice (`POST /v1/customers`, with the recording key) for that customer's
 Environment, which the backoffice makes with every check a new Environment meets, or opens to the key
 when there is one already, and the record is sent again, the same bytes. A refusal the backoffice
 states, such as your company's details before a fourth Environment, or an Environment of that customer

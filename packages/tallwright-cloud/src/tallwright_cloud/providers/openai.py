@@ -1,31 +1,49 @@
 # SPDX-License-Identifier: Apache-2.0
 """The OpenAI client called directly: Chat Completions and the Responses API, sync and async (``providers``).
 
-- ``chat.completions.create``: the model, the messages and the tools offered, as context; each ``tool_calls``
-  entry of each choice's message, as an action.
+- ``chat.completions.create``: the model, the messages and the tools offered, and the reply (each choice's
+  message ``content`` and ``refusal``, and its ``finish_reason``), as context; each ``tool_calls`` entry of each
+  choice's message, as an action.
 - ``responses.create``: the model, the instructions, the input, the earlier response it continues and the tools
-  offered, as context; each ``function_call`` and ``custom_tool_call`` item of the output, as an action.
+  offered, and the reply (each ``message`` item of the output, its ``output_text`` and ``refusal`` parts), as
+  context; each ``function_call`` and ``custom_tool_call`` item of the output, as an action.
 
 A message keeps the fields in :data:`MESSAGE_FIELDS`, and its content the parts in :data:`PART_TYPES`; an input
-item is kept when its type is one of :data:`ITEM_TYPES`, its content the parts in :data:`ITEM_PARTS`. Anything
-else (a ``reasoning`` item, a provider's ``reasoning_content``, a type that does not exist yet) is left out, and
-where it was is named.
+item is kept when its type is one of :data:`ITEM_TYPES`, its content the parts in :data:`ITEM_PARTS`. A reply keeps
+the fields in :data:`REPLY_FIELDS` and the parts in :data:`REPLY_PARTS`, or for the Responses API the parts in
+:data:`OUTPUT_PARTS`. Anything else (a ``reasoning`` item, a provider's ``reasoning_content``, a type that does not
+exist yet) is left out, and where it was is named.
+
+Each API's module is patched where the program imports it (``imports.py``), never imported here: an agent that
+never calls the Responses API never loads it.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from importlib import import_module
+from types import ModuleType
 from typing import Any
 
 from tallwright_core.redact import CREDENTIAL_KEYS, scrub
 
-from . import arguments, dropped, listed, named, parsed, parts, patch, plain, text
+from .. import imports
+from . import arguments, dropped, listed, named, parsed, parts, patch, plain, replied, text, unread
+
+#: The modules each API's two classes are in, patched when the program imports them.
+CHAT = "openai.resources.chat.completions"
+RESPONSES = "openai.resources.responses"
 
 #: The fields of a Chat Completions message that are committed to.
 MESSAGE_FIELDS = ("role", "name", "content", "tool_calls", "tool_call_id", "refusal")
 #: The content parts of a Chat Completions message committed to.
 PART_TYPES = frozenset({"text", "image_url", "input_audio", "file", "refusal"})
+#: The fields of a Chat Completions answer's message that are its reply. Its ``tool_calls`` are actions of their
+#: own, and its ``role`` is always the assistant's: neither is named as left out.
+REPLY_FIELDS = ("content", "refusal")
+#: The content parts of an answer's message committed to, where a provider answers in parts.
+REPLY_PARTS = frozenset({"text", "refusal"})
+#: The content parts of a Responses API output message committed to as its reply.
+OUTPUT_PARTS = frozenset({"output_text", "refusal"})
 #: The Responses API input items committed to. A message may come without a ``type``: a ``{"role", "content"}``.
 ITEM_TYPES = frozenset({"message", "function_call", "function_call_output", "custom_tool_call", "custom_tool_call_output"})
 #: The content parts of a Responses API message committed to.
@@ -105,6 +123,26 @@ def chat_actions(answer: Any) -> list[tuple[dict[str, Any], str]]:
     return out
 
 
+def chat_reply(answer: Any) -> dict[str, Any]:
+    """What each choice of a Chat Completions answer says: its message's ``content`` and ``refusal``, and why it
+    ended. Its tool calls are actions of their own (:func:`chat_actions`)."""
+    found = plain(answer)
+    if not isinstance(found, Mapping):
+        return unread()  # not read: raised, streamed, or not an answer this reads (`with_raw_response`)
+    reply: list[dict[str, Any]] = []
+    omitted: list[str] = []
+    for choice in listed(found.get("choices")):
+        if not isinstance(choice, Mapping):
+            continue
+        message = choice.get("message")
+        message = message if isinstance(message, Mapping) else {}
+        path = f"reply[{len(reply)}]"
+        content, left = parts(message.get("content"), REPLY_PARTS, OMITTED, f"{path}.content")
+        reply.append({"content": content, "refusal": message.get("refusal"), "finish_reason": choice.get("finish_reason")})
+        omitted += dropped(message, ("role", *REPLY_FIELDS, "tool_calls"), path) + left
+    return replied(reply, omitted)
+
+
 def _item(item: Any, path: str) -> tuple[Any, list[str], list[str]]:
     """One input item, projected; the paths withheld; where what was left out was."""
     full = plain(item)
@@ -158,14 +196,46 @@ def responses_actions(answer: Any) -> list[tuple[dict[str, Any], str]]:
     ]
 
 
+def responses_reply(answer: Any) -> dict[str, Any]:
+    """What a Responses API answer says: each ``message`` item of its output, with its ``output_text`` and
+    ``refusal`` parts. A call of one of the caller's tools is an action of its own (:func:`responses_actions`); any
+    other item (a reasoning item, a call the provider ran itself) is left out of the reply, and where it was named.
+    """
+    found = plain(answer)
+    if not isinstance(found, Mapping):
+        return unread()  # not read: raised, streamed, or not an answer this reads (`with_raw_response`)
+    reply: list[Any] = []
+    omitted: list[str] = []
+    for item in listed(found.get("output")):
+        kind = item.get("type") if isinstance(item, Mapping) else None
+        if kind in CALLS:
+            continue
+        path = f"reply[{len(reply)}]"
+        if not isinstance(item, Mapping) or kind != "message":
+            reply.append({"type": kind, "omitted": OMITTED})
+            omitted.append(f"{path}.{kind}")
+            continue
+        message = dict(item)
+        message["content"], left = parts(item.get("content"), OUTPUT_PARTS, OMITTED, f"{path}.content")
+        reply.append(message)
+        omitted += left
+    return replied(reply, omitted)
+
+
 def auto(client: Any) -> None:
-    """Every OpenAI ``chat.completions.create`` and ``responses.create`` from now on records into ``client``."""
-    chat = import_module("openai.resources.chat.completions")
-    patch(chat.Completions, client, chat_context, chat_actions)
-    patch(chat.AsyncCompletions, client, chat_context, chat_actions)
-    try:
-        responses = import_module("openai.resources.responses")
-    except ImportError:  # an openai from before the Responses API
-        return
-    patch(responses.Responses, client, responses_context, responses_actions)
-    patch(responses.AsyncResponses, client, responses_context, responses_actions)
+    """Every OpenAI ``chat.completions.create`` and ``responses.create`` from now on records into ``client``.
+
+    Each module is patched now if the program imported it, else when it does: nothing is imported here. An openai
+    from before the Responses API has no such module, and nothing waits for it but a name.
+    """
+
+    def chat(module: ModuleType) -> None:
+        patch(module.Completions, client, chat_context, chat_actions, chat_reply)
+        patch(module.AsyncCompletions, client, chat_context, chat_actions, chat_reply)
+
+    def responses(module: ModuleType) -> None:
+        patch(module.Responses, client, responses_context, responses_actions, responses_reply)
+        patch(module.AsyncResponses, client, responses_context, responses_actions, responses_reply)
+
+    imports.when_imported(CHAT, chat)
+    imports.when_imported(RESPONSES, responses)

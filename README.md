@@ -51,6 +51,10 @@ SDK itself, with nothing more to install.
 - **Connects in the browser.** `tallwright-cloud setup` writes your recording key into `.env`, which
   `tallwright.init()` reads; `tallwright-run python agent.py` records a program with no change to its
   code.
+- **Never takes your program down.** Without a key, `tallwright.init()` logs one warning and
+  Tallwright is off: nothing is recorded and the program runs. A start-up problem, such as evidence it
+  cannot keep, is logged as an error and leaves it off the same way; `capture()` then raises
+  `TallwrightOff` rather than return without a receipt.
 - **Says what is wrong.** `tallwright-cloud doctor` reports what stands between a machine and
   evidence somebody can check.
 
@@ -68,7 +72,7 @@ the log and runs the witness, and nothing here claims they are independent of ea
 ## Installation
 
 ```bash
-pip install tallwright-cloud==1.0.0rc7
+pip install tallwright-cloud==1.0.0rc8
 ```
 
 Python 3.11, 3.12 or 3.13. This is a release candidate: pin the version as shown. The SDK requires

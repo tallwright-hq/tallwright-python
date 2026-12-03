@@ -259,6 +259,17 @@ def _moment(value: object) -> str | None:
     return value
 
 
+def _no_environment_yet(answer: transport.Answer) -> bool:
+    """Whether an answer says that no Environment holds the key yet, for a client a recording key made.
+
+    A 401 is the door's own way of saying it. A 404 without the door's sentence says it too: the door answers
+    every 404 of its own with its JSON (``{"error": …}``), so one without it is the host's, for a book it does
+    not have, and an account's book is made with its first Environment. A 404 in the door's own words keeps
+    its meaning (an address that does not lead to the door's recording endpoint).
+    """
+    return answer.status == 401 or (answer.status == 404 and transport.said(answer) is None)
+
+
 def _untrusted(failed: Exception) -> bool:
     return isinstance(getattr(failed, "reason", failed), ssl.SSLCertVerificationError)
 
@@ -627,9 +638,11 @@ class Tallwright:
         Environment holds the derived key yet. It asks for the Environment and sends the same bytes once
         more; what it was told otherwise becomes the answer, so the one reading of the door decides: a
         "try again" is a 503 sent again later, a refusal is the 401 it was, with the backoffice's sentence.
+        A 404 that is not the door's own answer (no body, or none of its JSON) is met the same way: the host
+        has no book for the account yet, so no Environment either (:func:`_no_environment_yet`).
         """
         answer = self._post_once(body)
-        if self._provision is None or not isinstance(answer, transport.Answer) or answer.status != 401:
+        if self._provision is None or not isinstance(answer, transport.Answer) or not _no_environment_yet(answer):
             return answer
         asked = self._provision()
         if asked is None:

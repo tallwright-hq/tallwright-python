@@ -14,7 +14,9 @@ address follows from it (``https://ingest.tallwright.com/<book>``), and nothing 
 **Made on first use.** The first time a customer's key is refused (401: no Environment holds it yet),
 :class:`Customers` asks the backoffice, ``POST /v1/customers``, for that customer's Environment: found and
 opened to the derived key, or made — with every check the backoffice applies to a new Environment — and
-the record is sent again. A refusal the backoffice states (the company's details before a fourth
+the record is sent again. A 404 that is not the door's own answer (no body, or none of its JSON) is the
+host's, for an account whose book is not there yet, and is met the same way; a 404 the door itself
+answers keeps its meaning. A refusal the backoffice states (the company's details before a fourth
 Environment, a closed Environment) is said in the problem and the records stay pending; one that decides
 nothing is tried again later, as any answer that decides nothing is.
 """

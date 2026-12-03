@@ -1,21 +1,28 @@
 # SPDX-License-Identifier: Apache-2.0
 """The Anthropic client called directly: the Messages API, sync and async (``providers``).
 
-``messages.create``: the model, the system prompt, the messages and the tools offered, as context; each
-``tool_use`` block of the answer, as an action. A message keeps its ``role`` and ``content``, and its content the
-blocks in :data:`BLOCK_TYPES`, the ones LangGraph's integration commits to; a ``thinking`` or
+``messages.create``: the model, the system prompt, the messages and the tools offered, and the reply (the
+answer's ``text`` blocks, and its ``stop_reason``), as context; each ``tool_use`` block of the answer, as an
+action. A message keeps its ``role`` and ``content``, and its content the blocks in :data:`BLOCK_TYPES`, the ones
+LangGraph's integration commits to; the reply keeps the blocks in :data:`REPLY_BLOCKS`. A ``thinking`` or
 ``redacted_thinking`` block, or a type that does not exist yet, is left out, and where it was is named.
+
+The module is patched where the program imports it (``imports.py``), never imported here.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from importlib import import_module
+from types import ModuleType
 from typing import Any
 
 from tallwright_core.redact import CREDENTIAL_KEYS, scrub
 
-from . import arguments, dropped, listed, named, parts, patch, plain, text
+from .. import imports
+from . import arguments, dropped, listed, named, parts, patch, plain, replied, text, unread
+
+#: The module the Messages API's two classes are in, patched when the program imports it.
+MESSAGES = "anthropic.resources.messages"
 
 #: The fields of a message that are committed to.
 MESSAGE_FIELDS = ("role", "content")
@@ -23,6 +30,8 @@ MESSAGE_FIELDS = ("role", "content")
 BLOCK_TYPES = frozenset(
     {"text", "tool_use", "tool_result", "image", "document", "search_result", "server_tool_use", "web_search_tool_result", "citation"}
 )
+#: The content blocks of an answer that are its reply. Its ``tool_use`` blocks are actions of their own.
+REPLY_BLOCKS = frozenset({"text"})
 #: What stands where a block of another type was.
 OMITTED = "[omitted: not a recorded content-block type]"
 
@@ -95,8 +104,23 @@ def actions(answer: Any) -> list[tuple[dict[str, Any], str]]:
     return out
 
 
+def reply(answer: Any) -> dict[str, Any]:
+    """What the answer says: its ``text`` blocks, and why it stopped. A ``tool_use`` block is an action of its own
+    (:func:`actions`); any other block (thinking, a tool the provider ran itself) is left out, and where it was named."""
+    found = plain(answer)
+    if not isinstance(found, Mapping):
+        return {**unread(), "stop_reason": None}  # not read: raised, streamed, or not an answer this reads
+    blocks = [block for block in listed(found.get("content")) if not (isinstance(block, Mapping) and block.get("type") == "tool_use")]
+    kept, omitted = parts(blocks, REPLY_BLOCKS, OMITTED, "reply")
+    return {**replied(kept, omitted), "stop_reason": text(found.get("stop_reason"))}
+
+
 def auto(client: Any) -> None:
-    """Every Anthropic ``messages.create`` from now on records into ``client``."""
-    messages = import_module("anthropic.resources.messages")
-    patch(messages.Messages, client, context, actions)
-    patch(messages.AsyncMessages, client, context, actions)
+    """Every Anthropic ``messages.create`` from now on records into ``client``: patched now if the program imported
+    the module, else when it does."""
+
+    def messages(module: ModuleType) -> None:
+        patch(module.Messages, client, context, actions, reply)
+        patch(module.AsyncMessages, client, context, actions, reply)
+
+    imports.when_imported(MESSAGES, messages)

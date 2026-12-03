@@ -5,8 +5,9 @@ First the ``sitecustomize`` this one stands in front of, if there is one further
 environment is set up as it would be without ``tallwright-run``. Then ``tallwright_cloud.init()``.
 
 Neither stops the program. A ``sitecustomize`` that raises is said on standard error, as Python says it, and an
-``init()`` that cannot record (no key, evidence it cannot keep) says why there too; the program then runs, and
-is not recorded.
+``init()`` that cannot record (no key, evidence it cannot keep) logs why, which reaches standard error too while the
+program has not set up its logging yet; the program then runs, and is not recorded. Anything ``init()`` still raises
+is said there as well.
 """
 
 from __future__ import annotations

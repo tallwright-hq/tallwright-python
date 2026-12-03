@@ -90,15 +90,21 @@ from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 
 
 async def entrypoint(ctx: JobContext) -> None:
-    tallwright.init()  # first in the entrypoint; reads TALLWRIGHT_KEY
+    tallwright.init()  # first in the entrypoint; reads TALLWRIGHT_KEY, and never ends the call
     provider = TracerProvider(sampler=ALWAYS_ON)
     telemetry.set_tracer_provider(provider, allow_pii=True)  # LiveKit's own: init() adds the processor
-    ctx.add_shutdown_callback(lambda: asyncio.to_thread(provider.force_flush))
+
+    async def flush() -> None:  # when the call ends: what is still queued is kept and sent
+        await asyncio.to_thread(provider.force_flush)
+
+    ctx.add_shutdown_callback(flush)
     ...  # your AgentSession, then session.start()
 ```
 
 Each `@function_tool` call becomes an action named after the tool, with its arguments, then its result;
-each LLM request becomes context: the instructions and the conversation so far. `allow_pii=True` keeps
+each LLM request becomes context: the instructions, the conversation so far and, in the same record, the
+reply the agent spoke, which LiveKit sets on its `llm_request` span as `gen_ai.output.messages` once the
+reply has streamed. `allow_pii=True` keeps
 arguments and messages on the spans whatever `LIVEKIT_TELEMETRY_ALLOW_PII` says, for every exporter on this
 provider. LiveKit Cloud's project-wide PII redaction and
 `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false` strip them anyway, before this processor sees
@@ -111,12 +117,15 @@ disk; the shutdown callback waits for the records still being made, then for the
 - **An `execute_tool` span**: the tool's name, its call id and its arguments, as an action with the tool's
   name as its `action_type`; then what it returned, or the type of its error, as context.
 - **A `chat`, `text_completion` or `generate_content` span**: the model, its system instructions and the
-  input messages, as context the agent received.
+  input messages, as context the agent received, and in the same record the reply
+  (`gen_ai.output.messages`, as `output_messages`). The reply is where a promise to a customer stands, and
+  the last one of a conversation has no next request to carry it: no record more, and no anchor more.
 
 Each record carries the moment the span gives (`timestamp`: its start, or its end for an outcome), and
 its content names the trace and the span, so a record and the trace it came from can be found from each
-other. Reasoning parts are left out and named in `omitted_parts`; named credential keys are replaced,
-with each path in `withheld_argument_keys` or `withheld_result_keys`. What a span did not carry is named
+other. Reasoning parts are left out of the input and the reply alike and named in `omitted_parts`; named
+credential keys are replaced, with each path in `withheld_argument_keys`, `withheld_reply_keys` or
+`withheld_result_keys`. What a span did not carry, the reply of a request that failed among it, is named
 in `absent`, never guessed.
 
 ## What it cannot do, by construction

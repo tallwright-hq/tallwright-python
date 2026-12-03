@@ -23,6 +23,14 @@ container gives it a volume, or an :class:`~tallwright_cloud.store.S3Evidence` i
 **Which customer** is a context variable: set by ``with customer(...)`` (or :func:`set_customer` where a
 block is awkward) in the code that knows whose call or request this is, and read where a record is made.
 A thread started inside the block does not see it; the adapters read it where the agent runs.
+
+**Never in the program's way.** Without a key, Tallwright is off, as Sentry's SDK is without a DSN: one
+WARNING names where the key comes from, and the program runs unrecorded. A start-up problem (evidence that
+cannot be kept, a key or an address that cannot be used) is an ERROR in the log, in the words of the
+refusal, and leaves Tallwright off the same way: inside a voice agent's entrypoint, a raise would end the
+call. While off, :func:`submit`, :func:`flush`, :func:`close`, :func:`customer` and :func:`set_customer` do
+nothing, and :func:`capture` and :func:`current`, which promise a receipt and a client, raise
+:class:`~tallwright_cloud.errors.TallwrightOff`, saying why.
 """
 
 from __future__ import annotations
@@ -38,9 +46,9 @@ from typing import Any
 
 from . import auto, envfile, handoff, store
 from .client import Capture, Problem, Tallwright
-from .errors import EvidenceError
+from .errors import EvidenceError, TallwrightOff
 from .ids import checked_ref
-from .onekey import Customers, display_name, is_record_key
+from .onekey import NAME_LIMIT, Customers, display_name, is_record_key
 from .sender import Flushed
 from .store import EvidenceStore
 
@@ -64,6 +72,14 @@ _elsewhere: list[Callable[[], str | None]] = []
 _names: dict[str, str] = {}
 _recorder: Customers | Tallwright | None = None
 _integrations: tuple[str, ...] = ()
+#: Why Tallwright is off in this process, as :func:`init` logged it; None while it records, and before ``init()``.
+_off: str | None = None
+
+#: What :func:`init` says when it finds no key: where one comes from.
+NO_KEY = (
+    "no key: pass key=, set TALLWRIGHT_KEY to your recording key (tw_…) from Settings · Account keys, "
+    "or run tallwright-cloud setup here, which writes it into .env"
+)
 
 
 def init(
@@ -75,8 +91,9 @@ def init(
     timeout: float = 30.0,
     on_problem: Problem | None = None,
     integrations: bool = True,
-) -> Customers | Tallwright:
-    """Set up recording for this process; what records. Called again, it replaces the one before.
+) -> Customers | Tallwright | None:
+    """Set up recording for this process; what records, or None when Tallwright is off. Called again, it replaces
+    the one before.
 
     The key is ``key``, else ``TALLWRIGHT_KEY``; the evidence ``evidence``, else ``TALLWRIGHT_EVIDENCE``, else
     ``./tallwright-evidence``. A variable the environment does not have is read from ``./.env`` (what
@@ -86,18 +103,52 @@ def init(
     ``integrations`` turns on every installed framework integration (``auto.py``): LangGraph, the OpenAI Agents
     SDK, MCP and OpenTelemetry (LiveKit included), and the OpenAI and Anthropic clients called directly, are then
     recorded without a line of their own. Call it as early as you can, before your agent framework is imported or
-    used.
+    used. It imports none of them: each is turned on where the program imports it, at once if it has already
+    (``imports.py``), so on a voice agent's event loop ``init()`` waits for no import of a module the agent never uses.
+
+    It never raises for what it finds. Without a key, Tallwright is off: a WARNING on the ``tallwright_cloud``
+    logger says where the key comes from, no integration is turned on and nothing is recorded. A start-up
+    problem (evidence that cannot be kept, such as a folder on a file system that ends with its container or a
+    bucket that fails its check; a key or an address that cannot be used) is logged as an ERROR, in the words of
+    the refusal, and leaves Tallwright off the same way; ``tallwright-cloud doctor`` reports it too. A recorder
+    set up before is closed either way.
     """
-    global _recorder, _integrations
+    global _recorder, _integrations, _off
     missing = [name for name, given in (("TALLWRIGHT_KEY", bool(key)), ("TALLWRIGHT_EVIDENCE", evidence is not None)) if not given]
     settings = _settings(missing)
     key = key or settings.get("TALLWRIGHT_KEY")
     if not key:
-        raise ValueError(
-            "no key: pass key=, set TALLWRIGHT_KEY to your recording key (tw_…) from Settings · Account keys, "
-            "or run tallwright-cloud setup here, which writes it into .env"
-        )
+        _turned_off(NO_KEY, logging.WARNING)
+        return None
     kept = evidence if evidence is not None else (settings.get("TALLWRIGHT_EVIDENCE") or DEFAULT_EVIDENCE)
+    try:
+        made = _recorder_for(key, kept, ingest=ingest, app=app, timeout=timeout, on_problem=on_problem)
+    except Exception as failed:  # noqa: BLE001 - a start-up problem is said loudly and never ends the program
+        del key
+        _turned_off(str(failed) or type(failed).__name__, logging.ERROR)
+        return None
+    del key
+    if _recorder is not None:
+        _recorder.close()
+    _recorder, _off = made, None
+    if integrations and not _integrations:
+        # Turned on once per process: what an integration turns on records through `recorder`, which is always
+        # the recorder of the latest init().
+        _integrations = auto.enable(recorder)
+    return made
+
+
+def _recorder_for(
+    key: str,
+    kept: str | os.PathLike[str] | EvidenceStore,
+    *,
+    ingest: str | None,
+    app: str | None,
+    timeout: float,
+    on_problem: Problem | None,
+) -> Customers | Tallwright:
+    """What records with ``key``, keeping the evidence in ``kept``; raises what stands in its way, which
+    :func:`init` logs."""
     if isinstance(kept, str) and kept.startswith("s3://"):
         kept = store.s3_evidence(kept)
     elif isinstance(kept, (str, os.PathLike)) and store.ends_with_container(kept):
@@ -119,14 +170,17 @@ def init(
         # replace a salt without a word, and one that cannot be written or listed keeps nothing it can send.
         made.close()
         raise EvidenceError(f"the evidence cannot be kept in {kept.locate('')}: " + "; ".join(problems))
+    return made
+
+
+def _turned_off(why: str, level: int) -> None:
+    """Tallwright off in this process, and the log told why, once: what :func:`init` does instead of raising."""
+    global _recorder, _off
     if _recorder is not None:
         _recorder.close()
-    _recorder = made
-    if integrations and not _integrations:
-        # Turned on once per process: what an integration turns on records through `recorder`, which is always
-        # the recorder of the latest init().
-        _integrations = auto.enable(recorder)
-    return made
+        _recorder = None
+    _off = why
+    LOG.log(level, "Tallwright is off, nothing is recorded: %s", why)
 
 
 def _settings(names: list[str]) -> dict[str, str]:
@@ -204,7 +258,18 @@ def noted() -> int:
 def _named(ref: str, name: str | None) -> str:
     checked = checked_ref(ref)
     if name is not None:
-        _names[checked] = display_name(name)
+        # A NAME NEVER ENDS THE PROGRAM (Sentry cuts a long tag value; it does not raise). `customer()` runs in the
+        # middle of the customer's own work — a call, a request, a job — so a name the backoffice would not take is
+        # cut to its 60 characters, or left out when there is nothing to show, and the log says so. The ref stays
+        # strict: it names the folder the evidence is kept in, and a wrong one is a programming error.
+        try:
+            _names[checked] = display_name(name)
+        except (TypeError, ValueError):
+            shown = name.strip()[:NAME_LIMIT].rstrip() if isinstance(name, str) else ""
+            if shown:
+                _names[checked] = shown
+            how = "it is cut to that" if shown else "it is left out, and the Environment is named by the ref"
+            LOG.warning("customer %s: its name is 1 to %d characters of text; %s", checked, NAME_LIMIT, how)
     return checked
 
 
@@ -214,8 +279,11 @@ def customer(ref: str, name: str | None = None) -> Iterator[str]:
 
     ``name`` is what your screens call the customer: the backoffice names the customer's Environment by it when
     its first record makes it. A name given later changes nothing that was made; ``ref`` stays the key, and the
-    folder the customer's evidence is kept in.
+    folder the customer's evidence is kept in. While Tallwright is off, it does nothing.
     """
+    if _off is not None:
+        yield ref
+        return
     token = _customer.set(_named(ref, name))
     try:
         yield ref
@@ -225,12 +293,15 @@ def customer(ref: str, name: str | None = None) -> Iterator[str]:
 
 def set_customer(ref: str | None, name: str | None = None) -> None:
     """For the rest of this context (this request, this task), records are for ``ref``; ``None`` for the default.
-    ``name`` as in :func:`customer`."""
-    _customer.set(None if ref is None else _named(ref, name))
+    ``name`` as in :func:`customer`. While Tallwright is off, it does nothing."""
+    if _off is None:
+        _customer.set(None if ref is None else _named(ref, name))
 
 
 def _client_of(ref: str | None) -> Tallwright:
     if _recorder is None:
+        if _off is not None:
+            raise TallwrightOff(_off)
         raise RuntimeError("tallwright_cloud.init() has not been called in this process")
     if isinstance(_recorder, Customers):
         return _recorder.client(ref or DEFAULT_CUSTOMER)
@@ -243,26 +314,47 @@ def _client_of(ref: str | None) -> Tallwright:
 
 
 def current() -> Tallwright:
-    """The client that records here and now: the current customer's, or the one Environment's."""
+    """The client that records here and now: the current customer's, or the one Environment's. While Tallwright
+    is off there is none, and :class:`~tallwright_cloud.errors.TallwrightOff` says why."""
     return _client_of(_customer.get())
+
+
+class _Nowhere:
+    """Where a best-effort record made while Tallwright is off goes: nowhere, and nothing is said about it."""
+
+    def submit(self, content: object, **options: Any) -> None:
+        return None
+
+    async def asubmit(self, content: object, **options: Any) -> None:
+        return None
+
+
+_NOWHERE = _Nowhere()
 
 
 def bound(client: Any) -> Callable[[], Any]:
     """``client`` as a thread of the SDK's own reaches it (``handoff.py``): :data:`recorder` as the client of the
-    customer named here and now, which that thread could not tell, any other as it is."""
+    customer named here and now, which that thread could not tell, any other as it is. While Tallwright is off,
+    :data:`recorder` reaches nowhere: an integration turned on before keeps recording into nothing."""
     if client is not recorder:
         return lambda: client
+    if _off is not None:
+        return lambda: _NOWHERE
     ref = _customer.get()
     return lambda: _client_of(ref)
 
 
-def submit(content: object, **options: Any) -> str:
-    """Record ``content`` for the current customer, without waiting for the door; the record's name."""
+def submit(content: object, **options: Any) -> str | None:
+    """Record ``content`` for the current customer, without waiting for the door; the record's name. While
+    Tallwright is off, nothing is recorded and it returns None."""
+    if _off is not None:
+        return None
     return current().submit(content, **options)
 
 
 def capture(content: object, **options: Any) -> Capture:
-    """Record ``content`` for the current customer and wait for the door's receipt."""
+    """Record ``content`` for the current customer and wait for the door's receipt. While Tallwright is off it
+    raises :class:`~tallwright_cloud.errors.TallwrightOff`: no receipt can come, and none is pretended."""
     return current().capture(content, **options)
 
 
@@ -270,8 +362,11 @@ def flush(timeout: float | None = 30.0) -> Flushed:
     """Wait up to ``timeout`` seconds for what was submitted; what is still to be sent.
 
     First for the records the integrations handed to the SDK's own thread (``handoff.py``), then for the sending.
+    While Tallwright is off there is nothing to wait for.
     """
     if _recorder is None:
+        if _off is not None:
+            return Flushed(0)
         raise RuntimeError("tallwright_cloud.init() has not been called in this process")
     started = time.monotonic()
     unmade = handoff.drain(timeout)
@@ -280,7 +375,8 @@ def flush(timeout: float | None = 30.0) -> Flushed:
 
 
 def close(timeout: float | None = 10.0) -> None:
-    """Flush and stop sending; what is left stays pending in the evidence for the next process."""
+    """Flush and stop sending; what is left stays pending in the evidence for the next process. While Tallwright
+    is off, it does nothing, and Tallwright stays off until :func:`init` is called again."""
     global _recorder
     if _recorder is not None:
         handoff.drain(timeout)
@@ -292,18 +388,26 @@ def resolved(client: Any) -> Any:
     """Where a record made here and now goes: :data:`recorder` as the current customer's client, any other as it is.
 
     For an adapter that hands its records to a thread of its own (``tallwright-otel``): it resolves on the thread
-    that knows whose call this is, and records there with what it resolved.
+    that knows whose call this is, and records there with what it resolved. While Tallwright is off,
+    :data:`recorder` resolves to nowhere, as in :func:`bound`.
     """
-    return current() if client is recorder else client
+    if client is not recorder:
+        return client
+    return _NOWHERE if _off is not None else current()
 
 
 class _Current:
     """Whatever records here and now, for an adapter that takes a client: ``TallwrightHooks(tallwright.recorder)``.
 
+    While Tallwright is off, ``submit`` and ``asubmit`` record nothing, as :func:`submit` does, and anything that
+    promises more (``capture``, a status) raises :class:`~tallwright_cloud.errors.TallwrightOff`.
+
     Not called ``client``: that is this package's module of that name, and an attribute of the same name
     would shadow it for every ``import tallwright_cloud.client``."""
 
     def __getattr__(self, name: str) -> Any:
+        if _off is not None and name in ("submit", "asubmit"):
+            return getattr(_NOWHERE, name)
         return getattr(current(), name)
 
     def flush(self, timeout: float | None = 30.0) -> Flushed:
@@ -318,3 +422,4 @@ class _Current:
 
 
 recorder = _Current()
+

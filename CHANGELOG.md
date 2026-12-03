@@ -1,5 +1,39 @@
 # Changelog
 
+## tallwright-cloud 1.0.0rc8, tallwright-otel 0.1.6
+
+`pip install tallwright-cloud==1.0.0rc8`. `tallwright-core` 0.1.1 and the other integrations are
+unchanged.
+
+- `tallwright-cloud`: the model's reply is sealed with its request. The OpenAI and Anthropic clients
+  called directly now record what the model answered in the same context record as what it received,
+  as `reply`: per choice, Chat Completions' content, refusal and finish reason; the Responses API's
+  output messages; Anthropic's text blocks, with the stop reason. No record is added. Reasoning is left
+  out and where it was is named, and credential keys are withheld, as in the request. A streamed answer
+  is still not read.
+- `tallwright-cloud`: a customer's name never ends the program. `customer(ref, name=…)` and
+  `set_customer(ref, name=…)` cut a name longer than 60 characters to 60, leave out an empty one, and log
+  a warning, where they used to raise.
+- `tallwright-cloud`: `init()` without a key no longer raises. It logs one warning that says how to set
+  the key, and Tallwright is off: nothing is recorded and the program runs. While off, `submit`,
+  `flush`, `close` and `customer` do nothing, and `capture` and `current()` raise the new
+  `TallwrightOff`, saying why.
+- `tallwright-cloud`: a start-up problem no longer raises out of `init()`: evidence that cannot be
+  kept, a bucket that fails its check, a key or an address that cannot be used. It is logged as an
+  error in the words of the refusal and leaves Tallwright off the same way. `tallwright-cloud doctor`
+  still reports it.
+- `tallwright-cloud`: `init()` imports nothing the program does not use. Each integration, and the
+  OpenAI and Anthropic clients' modules, are turned on where the program imports them, at once if it
+  already has. A voice agent's event loop no longer waits at call start for, say, the OpenAI Responses
+  API it never uses.
+- `tallwright-cloud`: with a recording key, a 404 from the host that is not the door's own answer is
+  taken for a customer whose Environment is not there yet, as a 401 is. The SDK asks for the
+  Environment and sends the record again.
+- `tallwright-otel` 0.1.6: a model span's `gen_ai.output.messages` is recorded in the same record as
+  its input, LiveKit Agents' `llm_request` included, and LiveKit's telemetry is watched where the
+  program imports it. It requires `tallwright-cloud>=1.0.0rc8`, and `tallwright-cloud[otel]` requires
+  `tallwright-otel>=0.1.6`.
+
 ## tallwright-cloud 1.0.0rc7, tallwright-langgraph 0.1.4, tallwright-mcp 0.1.4, tallwright-openai-agents 0.1.4, tallwright-otel 0.1.5
 
 `pip install tallwright-cloud==1.0.0rc7`; evidence in a bucket of your own with the extra, `pip install
