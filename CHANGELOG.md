@@ -1,5 +1,17 @@
 # Changelog
 
+## tallwright-cloud 1.0.0rc10, tallwright-otel 0.1.7
+
+`pip install tallwright-cloud==1.0.0rc10`. `tallwright-core` 0.1.1, `tallwright-langgraph` 0.1.4,
+`tallwright-mcp` 0.1.5 and `tallwright-openai-agents` 0.1.4 are unchanged.
+
+- `tallwright-otel`: a LiveKit Agents model call is recorded once. LiveKit 1.8 runs each attempt of its
+  `llm_request` span in an `llm_request_run` span, and its OpenAI plugin calls the client there, so the
+  OpenAI integration did not see the model span and recorded the call a second time, without the reply
+  (the plugin streams). The integration now leaves a call to a model span that is current or an ancestor
+  of the current span.
+- `tallwright-cloud`: the `otel` extra installs `tallwright-otel` 0.1.7 or later.
+
 ## tallwright-cloud 1.0.0rc9, tallwright-mcp 0.1.5, tallwright-otel 0.1.6
 
 `pip install tallwright-cloud==1.0.0rc9`. `tallwright-core` 0.1.1, `tallwright-langgraph` 0.1.4 and

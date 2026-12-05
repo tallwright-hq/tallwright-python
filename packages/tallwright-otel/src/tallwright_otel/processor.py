@@ -61,6 +61,9 @@ from tallwright_core.redact import CREDENTIAL_KEYS, scrub
 
 LOG = logging.getLogger("tallwright_otel")
 
+#: How far up from the current span a model call's span is looked for (:meth:`TallwrightSpanProcessor.covers`).
+MAX_DEPTH = 8
+
 #: The operations whose spans carry what a model received, and what it answered.
 INFERENCE = frozenset({"chat", "text_completion", "generate_content"})
 #: Where an inference span carries the model's answer: the conventions' name, which LiveKit Agents (1.8) sets on
@@ -165,6 +168,9 @@ class TallwrightSpanProcessor(SpanProcessor):
         self._authority = actor_authority
         self._keys = redact_keys
         self._size = QUEUE_SIZE
+        #: The spans of this provider that have started and not ended, by span id: where a model call is made,
+        #: its span's ancestors are looked up here (:meth:`covers`).
+        self._open: dict[int, Span] = {}
         self._empty()
 
     def _empty(self) -> None:
@@ -188,11 +194,15 @@ class TallwrightSpanProcessor(SpanProcessor):
         """Says, where a model call's span starts, that this processor records the call: the OpenAI or Anthropic
         client an instrumentation wraps then leaves it to the span (``tallwright_cloud.hub.note_recorded``).
         Nothing else: the attributes an event is made of are set while the span runs."""
+        if span.context is not None:
+            self._open[span.context.span_id] = span
         if (span.attributes or {}).get("gen_ai.operation.name") in INFERENCE:
             hub.note_recorded()
 
     def on_end(self, span: ReadableSpan) -> None:
         """Copies what the span's records are made of and queues it, on the caller's thread; nothing more."""
+        if span.context is not None:
+            self._open.pop(span.context.span_id, None)
         attributes = dict(span.attributes or {})
         operation = attributes.get("gen_ai.operation.name")
         if operation in INFERENCE:
@@ -217,6 +227,23 @@ class TallwrightSpanProcessor(SpanProcessor):
             LOG.warning(
                 "a %s span was not recorded: %d spans wait to be recorded already (best effort)", operation, self._size
             )
+
+    def covers(self, span: Any) -> bool:
+        """Whether ``span``, or a span it runs inside, is a model call's span this processor records.
+
+        Inside, because a model span need not be the one current when the client is called: LiveKit Agents (1.8)
+        runs each attempt of its ``llm_request`` in an ``llm_request_run`` span that names no operation, and the
+        client is called there. Its attributes are read now, not at its start: LiveKit names the operation
+        just after the span has started.
+        """
+        for _ in range(MAX_DEPTH):
+            if span is None or not span.is_recording():
+                return False
+            if (getattr(span, "attributes", None) or {}).get("gen_ai.operation.name") in INFERENCE:
+                return True
+            parent = getattr(span, "parent", None)
+            span = self._open.get(parent.span_id) if parent is not None else None
+        return False
 
     def shutdown(self) -> None:
         """:meth:`force_flush` for up to ``SHUTDOWN_TIMEOUT`` seconds; the client is flushed, never closed.
@@ -354,10 +381,11 @@ def recording_span() -> str | None:
     instrumentation's ``chat``). Asked by ``tallwright_cloud`` where the OpenAI or Anthropic client is called
     directly, so the call is recorded once, by its span."""
     span = trace.get_current_span()
-    if not span.is_recording() or (getattr(span, "attributes", None) or {}).get("gen_ai.operation.name") not in INFERENCE:
+    if not span.is_recording():
         return None
     held = getattr(getattr(span, "_span_processor", None), "_span_processors", ())
-    return "opentelemetry" if any(isinstance(one, TallwrightSpanProcessor) for one in held) else None
+    ours = [one for one in held if isinstance(one, TallwrightSpanProcessor)]
+    return "opentelemetry" if any(one.covers(span) for one in ours) else None
 
 
 def installed(provider: TracerProvider) -> TallwrightSpanProcessor | None:
