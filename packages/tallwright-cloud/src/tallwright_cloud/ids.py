@@ -39,7 +39,9 @@ import os
 import re
 import secrets
 import threading
+import weakref
 from collections.abc import Iterable
+from contextvars import ContextVar
 
 #: Device names Windows will not create a folder under, with or without an extension.
 _RESERVED = frozenset(
@@ -112,8 +114,39 @@ def checked_ref(customer_ref: object) -> str:
     return customer_ref
 
 
+class Session:
+    """A session of its own for one block of work (one conversation, one job), counted for each client.
+
+    Started by :func:`tallwright_cloud.session`. A server that answers many conversations in one process would
+    otherwise number them all in the process's one session, and the backoffice, which shows one run per session,
+    would show one run. Each client counts on in it from 000001, so every Environment's sequence has no holes.
+    """
+
+    def __init__(self) -> None:
+        self._begin()
+
+    def _begin(self) -> None:
+        self._lock = threading.Lock()
+        self._pid = os.getpid()
+        self.name = secrets.token_hex(8)
+        self._counts: weakref.WeakKeyDictionary[Minter, int] = weakref.WeakKeyDictionary()
+
+    def next(self, minter: Minter) -> str:
+        if os.getpid() != self._pid:
+            self._begin()  # the child of a fork names its records apart from the parent's
+        with self._lock:
+            count = self._counts.get(minter, 0) + 1
+            self._counts[minter] = count
+        return f"{self.name}.{count:06d}"
+
+
+#: The session started for the work under way here, if one was (:func:`tallwright_cloud.session`).
+current_session: ContextVar[Session | None] = ContextVar("tallwright_session", default=None)
+
+
 class Minter:
-    """``<session>.<number>`` for every capture of one client in one process, without a hole or a repeat."""
+    """``<session>.<number>`` for every capture of one client in one process, without a hole or a repeat; inside
+    :func:`tallwright_cloud.session`, that session's name and count instead."""
 
     def __init__(self) -> None:
         self._begin()
@@ -126,6 +159,9 @@ class Minter:
         self._count = 0
 
     def next(self) -> str:
+        started = current_session.get()
+        if started is not None:
+            return started.next(self)
         if os.getpid() != self._pid:
             self._begin()
         with self._lock:

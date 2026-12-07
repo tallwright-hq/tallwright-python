@@ -33,6 +33,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from .ids import Session, current_session
+
 LOG = logging.getLogger("tallwright_cloud")
 
 #: How many records may wait for the thread; one handed over while this many wait is not recorded, and said.
@@ -51,6 +53,8 @@ class _Record:
     #: Builds the record's contents on the SDK's thread: each content and its ``action_type``, or None for context.
     build: Callable[[], list[tuple[Any, str | None]]]
     actor_authority: str | None = None
+    #: The session the work was in where it was handed over (``tallwright_cloud.session``), named on the SDK's thread.
+    session: Session | None = None
 
 
 @dataclass(eq=False)
@@ -69,7 +73,7 @@ class Handoff:
 
     def put(self, what: str, client: Bound, build: Callable[[], list[tuple[Any, str | None]]], actor_authority: str | None = None) -> None:
         """Queue one handing-over: ``build`` and ``client`` are called on the SDK's thread, in order. Never waits."""
-        record = _Record(what, client, build, actor_authority)
+        record = _Record(what, client, build, actor_authority, current_session.get())
         if self.inline:
             _make(record)
             return
@@ -119,18 +123,23 @@ class Handoff:
             _at_exit(self)
 
     def _run(self) -> None:
+        # The lock and queue this thread was started for. After a fork the child gets new ones (`_forked`) and a
+        # thread of its own; read through `self`, a thread still waiting in the parent's generation would wait on
+        # a lock it never acquired.
+        lock, queue = self._lock, self._queue
         while True:
-            with self._lock:
-                while not self._queue:
-                    self._lock.wait()
-                record = self._queue.popleft()
+            with lock:
+                while not queue:
+                    lock.wait()
+                record = queue.popleft()
             _make(record)
-            with self._lock:
+            with lock:
                 self._done += 1
-                self._lock.notify_all()
+                lock.notify_all()
 
 
 def _make(record: _Record) -> None:
+    started = current_session.set(record.session)
     try:
         client = record.client()
         for content, action_type in record.build():
@@ -142,6 +151,8 @@ def _make(record: _Record) -> None:
                 client.submit(content, action_type=action_type, actor_authority=record.actor_authority)
     except Exception as failed:  # noqa: BLE001 - best effort must not end the thread, and says so
         LOG.warning("%s was not recorded: %s (best effort)", record.what, type(failed).__name__)
+    finally:
+        current_session.reset(started)
 
 
 _waited_for: list[Handoff] = []

@@ -47,7 +47,7 @@ from typing import Any
 from . import auto, envfile, handoff, store
 from .client import Capture, Problem, Tallwright
 from .errors import EvidenceError, TallwrightOff
-from .ids import checked_ref
+from .ids import Session, checked_ref, current_session
 from .onekey import NAME_LIMIT, Customers, display_name, is_record_key
 from .sender import Flushed
 from .store import EvidenceStore
@@ -289,6 +289,27 @@ def customer(ref: str, name: str | None = None) -> Iterator[str]:
         yield ref
     finally:
         _customer.reset(token)
+
+
+@contextmanager
+def session() -> Iterator[str]:
+    """Everything recorded inside this block is one run: one conversation, one request, one job.
+
+    A server that answers many conversations in one process records them all in one session otherwise, and the
+    backoffice shows a run per session (Langfuse groups traces into sessions the same way). Inside, records are
+    named and numbered in a session of their own, from 000001, and an async task started inside carries it.
+    Yields the session's name, which is in the name of every record made inside. While Tallwright is off it
+    changes nothing anybody sees.
+
+        with tallwright.session():
+            answer(conversation)
+    """
+    started = Session()
+    token = current_session.set(started)
+    try:
+        yield started.name
+    finally:
+        current_session.reset(token)
 
 
 def set_customer(ref: str | None, name: str | None = None) -> None:

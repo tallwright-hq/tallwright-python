@@ -1,5 +1,17 @@
 # Changelog
 
+## tallwright-cloud 1.0.0rc11, tallwright-otel 0.1.8
+
+`pip install tallwright-cloud==1.0.0rc11`. `tallwright-core` 0.1.1, `tallwright-langgraph` 0.1.4,
+`tallwright-mcp` 0.1.5 and `tallwright-openai-agents` 0.1.4 are unchanged.
+
+- `tallwright-cloud`: `tallwright.session()`, one conversation one run. A server that answers many
+  conversations in one process recorded them all in one session, which the backoffice shows as one
+  run. `with tallwright.session():` records what happens inside under a session of its own, numbered
+  from 000001, in async tasks started inside and in what the integrations record too.
+- `tallwright-otel`: a span ended inside `tallwright.session()` is recorded in that session. It needs
+  `tallwright-cloud` 1.0.0rc11 or later, and the `otel` extra installs `tallwright-otel` 0.1.8.
+
 ## tallwright-cloud 1.0.0rc10, tallwright-otel 0.1.7
 
 `pip install tallwright-cloud==1.0.0rc10`. `tallwright-core` 0.1.1, `tallwright-langgraph` 0.1.4,

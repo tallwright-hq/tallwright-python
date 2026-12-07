@@ -295,6 +295,19 @@ create you issue again later is a new call and says `maybe_ours` false. Either w
 `account.new_key(error.environment.id)` gives the Environment a key you hold. `account.find`,
 `account.environments`, `account.close` do what their names say.
 
+## One conversation, one run
+
+```python
+with tallwright.session():  # one conversation, one request, one job
+    answer(conversation)
+```
+
+The backoffice shows one run per session, and a process is one session unless you start one: a voice
+agent that runs each call in a process of its own needs nothing, and a server that answers many
+conversations in one process starts a session for each. Records made inside are numbered from 000001
+in a session of their own, in an async task started inside and in what the integrations record too.
+It combines with `customer`: `with tallwright.customer("4711"), tallwright.session():`.
+
 ## What a capture is, and what it is not
 
 A receipt is the door's confirmation that it holds the record: the leaf it sits at, its hash, the time

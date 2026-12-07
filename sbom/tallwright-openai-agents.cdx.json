@@ -307,7 +307,7 @@
       "version": "8.5.1"
     },
     {
-      "bom-ref": "cryptography==50.0.2",
+      "bom-ref": "cryptography==51.0.1",
       "description": "cryptography is a package which provides cryptographic recipes and primitives to Python developers.",
       "externalReferences": [
         {
@@ -343,9 +343,9 @@
         }
       ],
       "name": "cryptography",
-      "purl": "pkg:pypi/cryptography@50.0.2",
+      "purl": "pkg:pypi/cryptography@51.0.1",
       "type": "library",
-      "version": "50.0.2"
+      "version": "51.0.1"
     },
     {
       "bom-ref": "griffelib==2.4.1",
@@ -1260,7 +1260,7 @@
       "version": "1.10.0"
     },
     {
-      "bom-ref": "tallwright-cloud==1.0.0rc10",
+      "bom-ref": "tallwright-cloud==1.0.0rc11",
       "description": "Tallwright - Cloud Proof from Python: the content stays with you, a salted address is recorded",
       "externalReferences": [
         {
@@ -1293,9 +1293,9 @@
         }
       ],
       "name": "tallwright-cloud",
-      "purl": "pkg:pypi/tallwright-cloud@1.0.0rc10",
+      "purl": "pkg:pypi/tallwright-cloud@1.0.0rc11",
       "type": "library",
-      "version": "1.0.0rc10"
+      "version": "1.0.0rc11"
     },
     {
       "bom-ref": "tallwright-core==0.1.1",
@@ -1561,7 +1561,7 @@
   "dependencies": [
     {
       "dependsOn": [
-        "cryptography==50.0.2",
+        "cryptography==51.0.1",
         "typing_extensions==4.16.0"
       ],
       "ref": "PyJWT==2.15.1"
@@ -1599,7 +1599,7 @@
         "cffi==2.1.1",
         "typing_extensions==4.16.0"
       ],
-      "ref": "cryptography==50.0.2"
+      "ref": "cryptography==51.0.1"
     },
     {
       "ref": "griffelib==2.4.1"
@@ -1676,7 +1676,7 @@
     {
       "dependsOn": [
         "PyJWT==2.15.1",
-        "cryptography==50.0.2",
+        "cryptography==51.0.1",
         "griffelib==2.4.1",
         "httpx2==2.16.0",
         "mcp==2.3.0",
@@ -1754,7 +1754,7 @@
     {
       "dependsOn": [
         "openai-agents==0.24.0",
-        "tallwright-cloud==1.0.0rc10",
+        "tallwright-cloud==1.0.0rc11",
         "tallwright-core==0.1.1"
       ],
       "ref": "root-component"
@@ -1789,7 +1789,7 @@
         "root-component",
         "tallwright-core==0.1.1"
       ],
-      "ref": "tallwright-cloud==1.0.0rc10"
+      "ref": "tallwright-cloud==1.0.0rc11"
     },
     {
       "dependsOn": [
