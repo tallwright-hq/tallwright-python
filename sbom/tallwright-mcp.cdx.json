@@ -153,7 +153,7 @@
       "version": "0.1.4"
     },
     {
-      "bom-ref": "tallwright-cloud==1.0.0rc11",
+      "bom-ref": "tallwright-cloud==1.0.0rc12",
       "description": "Tallwright - Cloud Proof from Python: the content stays with you, a salted address is recorded",
       "externalReferences": [
         {
@@ -186,12 +186,12 @@
         }
       ],
       "name": "tallwright-cloud",
-      "purl": "pkg:pypi/tallwright-cloud@1.0.0rc11",
+      "purl": "pkg:pypi/tallwright-cloud@1.0.0rc12",
       "type": "library",
-      "version": "1.0.0rc11"
+      "version": "1.0.0rc12"
     },
     {
-      "bom-ref": "tallwright-core==0.1.1",
+      "bom-ref": "tallwright-core==0.1.2",
       "description": "Tallwright - shared record schema, content-addressing, and RFC 6962 Merkle primitives",
       "licenses": [
         {
@@ -202,9 +202,9 @@
         }
       ],
       "name": "tallwright-core",
-      "purl": "pkg:pypi/tallwright-core@0.1.1",
+      "purl": "pkg:pypi/tallwright-core@0.1.2",
       "type": "library",
-      "version": "0.1.1"
+      "version": "0.1.2"
     },
     {
       "bom-ref": "typing-inspection==0.4.4",
@@ -317,24 +317,24 @@
     },
     {
       "dependsOn": [
-        "tallwright-cloud==1.0.0rc11",
-        "tallwright-core==0.1.1"
+        "tallwright-cloud==1.0.0rc12",
+        "tallwright-core==0.1.2"
       ],
       "ref": "root-component"
     },
     {
       "dependsOn": [
         "root-component",
-        "tallwright-core==0.1.1"
+        "tallwright-core==0.1.2"
       ],
-      "ref": "tallwright-cloud==1.0.0rc11"
+      "ref": "tallwright-cloud==1.0.0rc12"
     },
     {
       "dependsOn": [
         "pydantic==2.13.4",
         "rfc8785==0.1.4"
       ],
-      "ref": "tallwright-core==0.1.1"
+      "ref": "tallwright-core==0.1.2"
     },
     {
       "dependsOn": [

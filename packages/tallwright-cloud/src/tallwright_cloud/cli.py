@@ -7,6 +7,8 @@
     tallwright-cloud resend [ID ...]    send pending records again, byte for byte (all of this key's when none is named)
     tallwright-cloud gaps               numbers missing from a session's sequence
     tallwright-cloud export ID DIR      copy one record's evidence into a folder, for the verifier
+    tallwright-cloud dev                test mode: a log, a witness and a page on this computer (testmode/)
+    tallwright-cloud example            a short agent with real model calls, recorded in test mode
 
 The ingest address, the evidence and the key come from ``TALLWRIGHT_INGEST``, ``TALLWRIGHT_EVIDENCE``
 and ``TALLWRIGHT_KEY``, or ``--ingest`` and ``--evidence``. The key is never an argument: an argument is
@@ -31,7 +33,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from . import auto, connect, hub, onekey, transport
+from . import auto, connect, hub, local, onekey, transport
 from .client import Tallwright
 from .errors import TallwrightError
 from .evidence import DISCLOSURE, LINE, RECEIPT, REFUSED, Evidence
@@ -108,7 +110,7 @@ def _client(args: argparse.Namespace) -> Tallwright:
 
 
 def _say(line: str) -> None:
-    print(line)  # noqa: T201
+    print(line, flush=True)  # noqa: T201 - at once, into a pipe or a log too: `dev` runs until it is stopped
 
 
 #: What is said of a recording key where one Environment's own key is asked for: what to do with it instead.
@@ -395,6 +397,43 @@ def setup(args: argparse.Namespace) -> int:
     return 0
 
 
+def dev(args: argparse.Namespace) -> int:
+    """Test mode: the door, the test witness and the page, on this computer, until Ctrl+C."""
+    try:
+        from .testmode import server
+    except ImportError as missing:
+        _say(f"tallwright-cloud dev needs {missing.name or 'the verifier'}: pip install \"tallwright-cloud[dev]\"")
+        return 2
+    home = local.home()
+
+    def ready(url: str) -> None:
+        _say(f"\n  Tallwright test mode · {url}" + ("" if args.no_browser else "  (opening your browser)"))
+        _say(f"  Log, keys and witness in {home}. Nothing is sent anywhere.")
+        if args.port != local.PORT:
+            _say(f"  Agents record here with TALLWRIGHT_KEY=local and TALLWRIGHT_INGEST={url}")
+        _say("  Entries are printed here as they are recorded. Ctrl+C to stop.\n")
+        if not args.no_browser:
+            webbrowser.open(url)
+
+    try:
+        server.serve(home, args.port, say=_say, ready=ready)
+    except KeyboardInterrupt:
+        _say("\n  Test mode stopped. What was recorded stays; run tallwright-cloud dev to see it again.")
+        return 0
+    except OSError as failed:
+        _say(f"tallwright-cloud dev: port {args.port} cannot be used ({failed.strerror or failed}). Is test mode "
+             f"already running? Open http://127.0.0.1:{args.port}, or start it on another port with --port")
+        return 1
+    return 0
+
+
+def example(args: argparse.Namespace) -> int:
+    """A short agent with real model calls, recorded in test mode (``example.py``)."""
+    from . import example as agent
+
+    return agent.run(_say)
+
+
 def parser() -> argparse.ArgumentParser:
     top = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     common: dict[str, Any] = {}
@@ -406,6 +445,11 @@ def parser() -> argparse.ArgumentParser:
     connecting.add_argument("--check", action="store_true", help="send one record, so Get started shows a first record")
     connecting.add_argument("--no-browser", action="store_true", help="print the address instead of opening it")
     connecting.add_argument("--timeout", type=float, default=30.0)
+    testing = sub.add_parser("dev", help="test mode: a log, a witness and a page on this computer")
+    testing.set_defaults(run=dev)
+    testing.add_argument("--port", type=int, default=local.PORT)
+    testing.add_argument("--no-browser", action="store_true", help="print the address instead of opening it")
+    sub.add_parser("example", help="a short agent with real model calls, recorded in test mode").set_defaults(run=example)
     for name, run, help_ in (
         ("doctor", doctor, "what stands between this machine and evidence somebody can check"),
         ("pending", pending, "records sent and never confirmed or refused"),

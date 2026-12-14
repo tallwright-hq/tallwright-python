@@ -1,5 +1,21 @@
 # Changelog
 
+## tallwright-cloud 1.0.0rc12, tallwright-core 0.1.2, tallwright-verifier 0.1.2
+
+`pip install tallwright-cloud==1.0.0rc12`. `tallwright-langgraph` 0.1.4, `tallwright-mcp` 0.1.5,
+`tallwright-openai-agents` 0.1.4 and `tallwright-otel` 0.1.8 are unchanged.
+
+- Test mode: `pip install "tallwright-cloud[dev]"`, then `tallwright-cloud dev`, runs Tallwright on your
+  computer without an account. It keeps a log, its key and a test witness there, and opens a page that
+  records a sample action, checks its proof and a copy with one character changed, and shows what your
+  agent records. An agent records into it with `TALLWRIGHT_KEY=local` and the same `tallwright.init()`.
+  Its proofs are read by the published verifier, and prove nothing to anyone else: you hold every key.
+- `tallwright-cloud example` runs a short agent with real OpenAI or Anthropic calls, with your own key,
+  recorded in test mode.
+- `tallwright-verifier` 0.1.2, the published verifier (`evidence-verify`), is on the index beside the
+  SDK, and the `dev` extra installs it. `tallwright-core` 0.1.2 is the core it and the verifier bundle
+  carry.
+
 ## tallwright-cloud 1.0.0rc11, tallwright-otel 0.1.8
 
 `pip install tallwright-cloud==1.0.0rc11`. `tallwright-core` 0.1.1, `tallwright-langgraph` 0.1.4,

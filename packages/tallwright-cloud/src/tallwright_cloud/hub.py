@@ -44,7 +44,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
-from . import auto, envfile, handoff, store
+from . import auto, envfile, handoff, local, store
 from .client import Capture, Problem, Tallwright
 from .errors import EvidenceError, TallwrightOff
 from .ids import Session, checked_ref, current_session
@@ -120,7 +120,9 @@ def init(
     if not key:
         _turned_off(NO_KEY, logging.WARNING)
         return None
-    kept = evidence if evidence is not None else (settings.get("TALLWRIGHT_EVIDENCE") or DEFAULT_EVIDENCE)
+    # In test mode the evidence is kept where `tallwright-cloud dev` reads it, whatever folder the agent runs in.
+    default = str(local.evidence()) if key == local.KEY else DEFAULT_EVIDENCE
+    kept = evidence if evidence is not None else (settings.get("TALLWRIGHT_EVIDENCE") or default)
     try:
         made = _recorder_for(key, kept, ingest=ingest, app=app, timeout=timeout, on_problem=on_problem)
     except Exception as failed:  # noqa: BLE001 - a start-up problem is said loudly and never ends the program
@@ -158,7 +160,7 @@ def _recorder_for(
             "TALLWRIGHT_EVIDENCE=s3://bucket/prefix",
             kept,
         )
-    if is_record_key(key):
+    if is_record_key(key) or key == local.KEY:
         made: Customers | Tallwright = Customers(
             key, kept, ingest=ingest, app=app, timeout=timeout, on_problem=on_problem, names=_names.get
         )

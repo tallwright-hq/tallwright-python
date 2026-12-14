@@ -33,7 +33,7 @@ from base64 import urlsafe_b64encode
 from collections.abc import Callable
 from typing import Literal
 
-from . import transport
+from . import local, transport
 from .client import Problem, Tallwright
 from .environments import Environments
 from .ids import checked_ref
@@ -101,12 +101,16 @@ class Customers:
         on_problem: Problem | None = None,
         names: Callable[[str], str | None] | None = None,
     ) -> None:
+        # Test mode (`local.py`): the door is `tallwright-cloud dev` on this computer, each customer's key is
+        # `local.<customer>`, and there is no backoffice to make an Environment in.
+        self._local = key == local.KEY
         found = RECORD_KEY.fullmatch(key)
-        if found is None:
+        if found is None and not self._local:
             raise ValueError("this is not an account's recording key (tw_…); make one on Settings · Account keys")
         self._key = transport.Key(key)
         del key  # from here on no frame holds the key, only its Key, whose repr is its face
-        self.url = (ingest or os.environ.get("TALLWRIGHT_INGEST") or f"{INGEST}/{found.group(1)}").rstrip("/")
+        door = local.INGEST if found is None else f"{INGEST}/{found.group(1)}"
+        self.url = (ingest or os.environ.get("TALLWRIGHT_INGEST") or door).rstrip("/")
         self.app = (app or os.environ.get("TALLWRIGHT_APP") or APP).rstrip("/")
         transport.checked_address(self.app, "the backoffice")
         self._timeout = timeout
@@ -117,7 +121,7 @@ class Customers:
             evidence,
             timeout=timeout,
             on_problem=on_problem,
-            provision_for=self._provision_for,
+            provision_for=None if self._local else self._provision_for,
         )
 
     def __repr__(self) -> str:
@@ -136,6 +140,8 @@ class Customers:
         return self._environments.close(timeout)
 
     def _derived(self, customer: str) -> str:
+        if self._local:
+            return local.key_for(customer)
         return customer_key(self._key.reveal(), customer)
 
     def _provision_for(self, customer: str) -> Callable[[], Provisioned]:

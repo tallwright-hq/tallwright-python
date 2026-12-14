@@ -31,6 +31,9 @@ SDK itself, with nothing more to install.
 - [`tallwright-otel`](packages/tallwright-otel): OpenTelemetry generative-AI spans, as a span processor.
   It sees a span only once it has ended, so it records after the fact and cannot hold a tool back.
 
+[`tallwright-verifier`](packages/tallwright-verifier) is the published verifier, `evidence-verify`: it checks a
+proof offline, and the SDK's test mode (`pip install "tallwright-cloud[dev]"`, then `tallwright-cloud dev`) runs it.
+
 ## What the SDK does
 
 - **Records where the action happens.** `capture()` waits for Tallwright's receipt and raises when
@@ -72,7 +75,7 @@ the log and runs the witness, and nothing here claims they are independent of ea
 ## Installation
 
 ```bash
-pip install tallwright-cloud==1.0.0rc11
+pip install tallwright-cloud==1.0.0rc12
 ```
 
 Python 3.11, 3.12 or 3.13. This is a release candidate: pin the version as shown. The SDK requires

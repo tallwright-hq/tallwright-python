@@ -1,0 +1,46 @@
+# Apache-2.0, as is everything the public verifier bundle carries of ours (the owner's decision of
+# 2026-10-02); the rest of this repository stays proprietary (see /LICENSE).
+# Kept free of any import from services/ so the verifier can ship as a standalone download.
+[build-system]
+# Pinned deliberately: an unpinned backend is resolved fresh from PyPI on every build, so the
+# METADATA VERSION of the artifact is whatever hatchling shipped that morning. hatchling 1.32
+# began emitting Metadata-Version 2.5, which the pinned twine could not parse, and CI failed on
+# a version nobody chose. The proper fix is the hash-pinned lockfile (an open Definition-of-
+# Releasable item); until then the backend is at least a decision.
+requires = ["hatchling==1.32.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tallwright-verifier"
+version = "0.1.2"
+description = "Tallwright - offline verifier for sealed evidence bundles"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Tallwright" }]
+keywords = ["ai-agents", "audit", "tamper-evident", "offline-verification"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Legal Industry",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Typing :: Typed",
+]
+dependencies = [
+    "tallwright-core==0.1.*",
+    # The signature checks (Ed25519, ML-DSA-44) and the RFC 3161 CMS check live in this package.
+    # The floor is the one tallwright-seal declares, for the reasons measured there;
+    # requirements-floor.lock pins exactly it, and CI runs on it.
+    "cryptography>=50.0.0",
+    # RFC 3161 CMS TimeStampToken (ASN.1) parsing for the timestamp check.
+    "asn1crypto>=1.5,<2",
+]
+
+[project.scripts]
+evidence-verify = "tallwright_verifier.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tallwright_verifier"]
