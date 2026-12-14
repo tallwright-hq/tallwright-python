@@ -1,5 +1,22 @@
 # Changelog
 
+## tallwright-cloud 1.0.0rc13
+
+`pip install tallwright-cloud==1.0.0rc13`. `tallwright-core` 0.1.2, `tallwright-verifier` 0.1.2,
+`tallwright-langgraph` 0.1.4, `tallwright-mcp` 0.1.5, `tallwright-openai-agents` 0.1.4 and
+`tallwright-otel` 0.1.8 are unchanged.
+
+- Test mode: its terminal says what was recorded, sealed and checked, in plain words and your own time,
+  and the check ends with its result on a page of its own.
+- "Watch a simulated agent" records a short conversation for whoever has no agent at hand. Its entries are
+  marked as simulated, and recorded and sealed as any other.
+- `tallwright-cloud dev --fresh` starts empty and moves what was recorded before aside; nothing is deleted.
+- With `TALLWRIGHT_KEY=local` and no test mode running, `tallwright.init()` says so in the log, with the
+  command that starts it, and Tallwright stays off, as it does without a key. Each record waited through
+  every attempt before.
+- A second `tallwright-cloud dev` on the same port is refused on Windows too, and the `dev` extra needs
+  `tallwright-verifier` 0.1.2 or later.
+
 ## tallwright-cloud 1.0.0rc12, tallwright-core 0.1.2, tallwright-verifier 0.1.2
 
 `pip install tallwright-cloud==1.0.0rc12`. `tallwright-langgraph` 0.1.4, `tallwright-mcp` 0.1.5,

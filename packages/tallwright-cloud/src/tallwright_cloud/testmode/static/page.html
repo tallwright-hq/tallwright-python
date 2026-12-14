@@ -77,15 +77,17 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
 .verdict .fp{display:block;font-family:var(--mono);font-size:11.5px;color:var(--ink-subtle);margin-top:4px;word-break:break-all}
 .entry{width:100%;font-family:var(--mono);font-size:14px;padding:10px 12px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);color:var(--ink)}
 .entry:focus{outline:none;box-shadow:0 0 0 2px var(--paper),0 0 0 4px var(--ink)}
+.big .p{text-wrap:balance}
 .big{display:grid;justify-items:center;text-align:center;gap:10px;padding:26px 18px}
 .big .ic{width:52px;height:52px;border-radius:50%;background:var(--good);color:#fff;display:grid;place-items:center;font-size:26px;font-weight:700}
 .checks{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
 .foot{border-top:1px solid var(--line);padding-top:14px}
 .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.two{display:grid;grid-template-columns:5fr 4fr;gap:12px}
 .term{background:#141414;color:#eaeaea;border-radius:10px;overflow:hidden;font-family:var(--mono);font-size:12px;line-height:19px}
 .term .bar{height:30px;background:#222;display:flex;align-items:center;gap:6px;padding:0 12px;color:#8b8b8b;font-size:11.5px}
 .term .bar i{width:10px;height:10px;border-radius:50%;background:#444;display:block}
+.term .ok{color:#9fd8b8}
 .term pre{margin:0;padding:12px 16px;white-space:pre-wrap;word-break:break-all}
 .beat{width:22px;height:22px;border-radius:50%;background:var(--ink);color:#fff;display:inline-grid;place-items:center;font-size:11.5px;font-weight:600}
 .files{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -95,6 +97,10 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
 .file-bad{border-color:var(--bad)}.file-bad .fname{color:var(--bad)}
 .file .entry{border:0;border-radius:0;background:var(--paper)}
 mark{background:var(--bad-soft);color:var(--bad);font-weight:600;padding:0 2px;border-radius:2px}
+.stopped{margin:0;padding:10px 14px;border-radius:8px;background:var(--warn-soft);color:var(--warn);font-size:13px}
+details.more{border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:0 18px}
+details.more>summary{cursor:pointer;padding:12px 0;font-size:13px;color:var(--ink-muted)}
+details.more[open]{padding-bottom:16px}
 .act{border:1px solid var(--line);border-radius:6px;background:var(--paper);overflow:hidden}
 .act-h{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--surface)}
 .act-b{padding:10px 12px;font-size:14px}
@@ -123,6 +129,7 @@ mark{background:var(--bad-soft);color:var(--bad);font-weight:600;padding:0 2px;b
 </header>
 
 <main class="wrap">
+  <p class="stopped" id="stopped" hidden>Test mode is not running. Start it again in your terminal: <span class="mono">tallwright-cloud dev</span>. Your entries are kept.</p>
   <div class="steps" id="steps">
     <div class="step"><span class="mk"></span>Record an action</div>
     <div class="step"><span class="mk"></span>Check the proof</div>
@@ -172,7 +179,6 @@ mark{background:var(--bad-soft);color:var(--bad);font-weight:600;padding:0 2px;b
       </div>
       <div class="row" id="rec-next" hidden>
         <button class="btn btn-primary" data-go="check">Check the proof →</button>
-        <span class="small">From now on, any change to this entry shows.</span>
       </div>
     </div>
   </section>
@@ -185,67 +191,109 @@ mark{background:var(--bad-soft);color:var(--bad);font-weight:600;padding:0 2px;b
       </div>
       <div class="card">
         <div class="row"><span class="beat">1</span><span class="h2">Check the original entry</span></div>
-        <div class="file"><div class="fname" id="c-name1"></div><div class="mono fbody" id="c-original"></div></div>
+        <div class="file"><div class="fname">The original</div><div class="mono fbody" id="c-original"></div></div>
         <div class="row" id="b1-go"><button class="btn btn-primary" id="b1-btn">Check it</button></div>
         <div class="verdict" id="b1-v" hidden><div class="ic"></div><div><b></b><span></span><span class="fp"></span></div></div>
       </div>
       <div class="card" id="b2" hidden>
-        <div class="row"><span class="beat">2</span><span class="h2">Make a modified copy</span></div>
+        <div class="row"><span class="beat">2</span><span class="h2">Make a changed copy</span></div>
         <p class="p">Change one character in a copy of the entry, as someone might change it afterwards.</p>
         <div class="row" id="b2-go"><button class="btn btn-primary" id="b2-btn">Change it</button><span class="small">or <button class="tlink" style="font-size:12px" id="b2-own">type your own change</button></span></div>
         <div class="files" id="b2-files" hidden>
-          <div class="file"><div class="fname" id="c-name2"></div><div class="mono fbody" id="c-original2"></div></div>
-          <div class="file file-bad"><div class="fname" id="c-name3"></div><div class="mono fbody" id="c-copy"></div><input class="entry" id="c-own" hidden spellcheck="false" aria-label="Your changed copy"></div>
+          <div class="file"><div class="fname">The original</div><div class="mono fbody" id="c-original2"></div></div>
+          <div class="file file-bad"><div class="fname">Changed copy</div><div class="mono fbody" id="c-copy"></div><input class="entry" id="c-own" hidden spellcheck="false" aria-label="Your changed copy"></div>
         </div>
         <p class="small" id="b2-note" hidden>To the eye, the copy is as credible as the original.</p>
       </div>
       <div class="card" id="b3" hidden>
-        <div class="row"><span class="beat">3</span><span class="h2">Check the modified copy</span></div>
-        <div class="row" id="b3-go"><button class="btn btn-primary" id="b3-btn">Check the modified copy</button></div>
+        <div class="row"><span class="beat">3</span><span class="h2">Check the changed copy</span></div>
+        <div class="row" id="b3-go"><button class="btn btn-primary" id="b3-btn">Check the changed copy</button></div>
         <div class="verdict" id="b3-v" hidden><div class="ic"></div><div><b></b><span></span><span class="fp"></span></div></div>
       </div>
-      <div class="card card-ink" id="b-end" hidden>
-        <div class="h2">The original passes. Any change fails.</div>
-        <p class="p">Your customer, an auditor or an insurer can run this check on their own, months later.</p>
-        <div class="row"><button class="btn btn-primary" data-go="agent">Connect a real agent →</button><button class="btn btn-quiet" id="again">Run it again</button></div>
-      </div>
-      <div class="card" id="b-trust" hidden>
-        <div class="h2">Verify it without this page</div>
-        <ol class="numbered">
-          <li><div class="row"><a class="btn btn-secondary btn-sm" id="proof-link" href="#">Download the proof</a><span class="small">The evidence, the policy that reads it, and your entry.</span></div></li>
-          <li><p class="p">Open <span class="mono" style="color:var(--ink)">disclosure.json</span> and change one character of the content.</p></li>
-          <li><p class="p">Run <span class="mono" style="color:var(--ink)">evidence-verify evidence.json --policy policy.json --disclosure disclosure.json</span>, or add the files on <span class="mono" style="color:var(--ink)">verify.tallwright.com</span>. It is the same check, run by the published verifier.</p></li>
-        </ol>
-      </div>
+      <div class="row" id="b-end" hidden><button class="btn btn-primary" data-go="result">See the result →</button></div>
       <p class="err" id="check-err" hidden></p>
+    </div>
+  </section>
+
+  <section id="s-result" hidden>
+    <div class="stack">
+      <div class="card big">
+        <div class="ic">✓</div>
+        <h1 class="h1">It works. The change was caught.</h1>
+        <p class="p">You recorded an action, had it sealed and checked it. The original passed. The copy with one change did not.</p>
+        <div class="checks"><span class="chip chip-good">✓ Recorded</span><span class="chip chip-good">✓ Sealed</span><span class="chip chip-good">✓ Original passed</span><span class="chip chip-good">✓ Change caught</span></div>
+      </div>
+      <div class="card">
+        <div class="h2">What you would use it for</div>
+        <p class="p">A customer disputes what your agent did. You send them the proof, they check it themselves, and see that the record has not been changed since it was sealed. They need no account, and don't have to take your word for it.</p>
+      </div>
+      <div class="card card-ink">
+        <div class="h2">That was one action. Next: a whole agent.</div>
+        <p class="p">Two lines in its code, and what it does shows up here, sealed the same way. No agent at hand? Watch a simulated one.</p>
+        <div class="row"><button class="btn btn-primary" data-go="agent">Connect your agent →</button><button class="btn btn-quiet" data-go="home">Done for now</button></div>
+      </div>
+      <details class="more" id="b-trust">
+        <summary>Optional: check it without this page</summary>
+        <div class="stack">
+          <p class="p">The same check, run by the published verifier on your own files. You can skip this.</p>
+          <div class="row"><a class="btn btn-secondary btn-sm" id="proof-link" href="#">Download the proof</a><span class="small">The evidence, the policy that reads it, and your entry.</span></div>
+          <p class="p">Unpack it and run this in the folder, or add the files on <span class="mono" style="color:var(--ink)">verify.tallwright.com</span>:</p>
+          <pre class="code">evidence-verify evidence.json --policy policy.json --disclosure disclosure.json<button class="cp" data-copy="evidence-verify evidence.json --policy policy.json --disclosure disclosure.json">Copy</button></pre>
+          <p class="small">Change one character in <span class="mono">disclosure.json</span> and run it again: it fails, as it did here.</p>
+        </div>
+      </details>
+      <div><button class="btn btn-quiet btn-sm" id="again">Run the check again</button></div>
     </div>
   </section>
 
   <section id="s-agent" hidden>
     <div class="stack">
       <div class="head">
-        <h1 class="h1">Connect a real agent.</h1>
-        <p class="p">Connect yours with two lines, or run our example agent. Everything it does shows up here as it happens.</p>
+        <h1 class="h1">Now with an agent.</h1>
+        <p class="p">Still on this computer, still without an account. What the agent does shows up here as it happens.</p>
       </div>
       <div class="two">
         <div class="card card-ink">
-          <div class="h2">Your agent</div>
+          <div class="h2">For developers: connect your agent</div>
           <div class="small">1 · In your agent's folder, add to <span class="mono">.env</span></div>
           <pre class="code">TALLWRIGHT_KEY=local<button class="cp" data-copy="TALLWRIGHT_KEY=local">Copy</button></pre>
+          <p class="small"><span class="mono">local</span> is not a real key. It keeps the recording on this computer.</p>
           <div class="small">2 · At the start of your agent</div>
           <pre class="code"><span class="k">import</span> tallwright_cloud <span class="k">as</span> tallwright
 tallwright.init()<button class="cp" data-copy="import tallwright_cloud as tallwright&#10;tallwright.init()">Copy</button></pre>
           <div class="small">3 · Run your agent as you always do.</div>
           <p class="small">OpenAI, Anthropic, LangGraph, the OpenAI Agents SDK, MCP and OpenTelemetry are recorded by themselves.</p>
+          <p class="small">Going live later? Swap <span class="mono">local</span> for your real key. Your code stays the same.</p>
         </div>
         <div class="card">
           <div class="h2">No agent at hand?</div>
-          <p class="p">Our example agent answers a customer and moves an appointment. Real model calls, with your own key.</p>
+          <p class="p">Watch a simulated one answer a customer and move an appointment. It needs nothing from you.</p>
+          <div><button class="btn btn-secondary" id="sim-btn">Watch a simulated agent</button></div>
+          <p class="small">Have an OpenAI or Anthropic key? Run ours with a real model, in a second terminal:</p>
           <pre class="code">tallwright-cloud example<button class="cp" data-copy="tallwright-cloud example">Copy</button></pre>
-          <p class="small">Needs <span class="mono">OPENAI_API_KEY</span> or <span class="mono">ANTHROPIC_API_KEY</span>, and the <span class="mono">openai</span> or <span class="mono">anthropic</span> package.</p>
         </div>
       </div>
       <div class="box"><div class="box-h"><span class="chip chip-wait pulse"><span class="dot"></span>Waiting for the first entry of a real agent…</span><span class="small">usually seconds</span></div></div>
+    </div>
+  </section>
+
+  <section id="s-simulated" hidden>
+    <div class="stack">
+      <div class="card big">
+        <div class="ic" id="sim-ic" hidden>✓</div>
+        <h1 class="h1" id="sim-h"></h1>
+        <p class="p" id="sim-p"></p>
+      </div>
+      <div class="box">
+        <div class="box-h"><span class="h2">The simulated agent</span><span class="chip chip-line">Simulated</span></div>
+        <table class="tb"><thead><tr><th style="width:96px">When</th><th>What happened</th><th style="width:96px">Status</th><th style="width:70px"></th></tr></thead><tbody id="sim-rows"></tbody></table>
+        <div class="box-f">The agent is simulated. Recording and sealing are the real ones.</div>
+      </div>
+      <div class="card card-ink" id="sim-end" hidden>
+        <div class="h2">That was the whole tour. Next: your own agent.</div>
+        <p class="p">If someone else builds it, send them the steps. It takes two lines in its code.</p>
+        <div class="row"><button class="btn btn-primary" data-copy="Please try our AI agent with Tallwright on your computer. No account needed:&#10;&#10;1. pip install &quot;tallwright-cloud[dev]&quot;&#10;2. tallwright-cloud dev   (opens a page in your browser; leave it running)&#10;3. In the agent's folder, add to .env: TALLWRIGHT_KEY=local&#10;4. At the start of the agent: import tallwright_cloud as tallwright; tallwright.init()&#10;5. Run the agent as always. What it does shows up on the page, sealed.&#10;&#10;https://docs.tallwright.com/quickstart">Copy the steps for your developer</button><button class="btn btn-secondary" data-go="agent">Connect it myself</button><button class="btn btn-quiet" data-go="home">Done for now</button></div>
+      </div>
     </div>
   </section>
 
@@ -258,7 +306,7 @@ tallwright.init()<button class="cp" data-copy="import tallwright_cloud as tallwr
         <div class="checks"><span class="chip chip-good">✓ Recorded</span><span class="chip chip-good">✓ Sealed</span><span class="chip chip-good">✓ Checked</span><span class="chip chip-good">✓ Your agent connected</span></div>
       </div>
       <div class="box">
-        <div class="box-h"><span class="h2">Your agent, just now</span><span class="chip chip-good"><span class="dot"></span>Live</span></div>
+        <div class="box-h"><span class="h2">Your agent, just now</span><span class="chip chip-good"><span class="dot"></span>Listening</span></div>
         <table class="tb"><thead><tr><th style="width:96px">When</th><th>What happened</th><th style="width:96px">Status</th><th style="width:70px"></th></tr></thead><tbody id="done-rows"></tbody></table>
         <div class="box-f">You see the content here because it never leaves this computer. Live, it stays on your servers too: only fingerprints reach Tallwright.</div>
       </div>
@@ -274,13 +322,13 @@ tallwright.init()<button class="cp" data-copy="import tallwright_cloud as tallwr
   <section id="s-home" hidden>
     <div class="stack">
       <div class="row" style="justify-content:space-between;align-items:flex-start">
-        <div class="head"><h1 class="h1">Your agent, on this computer</h1><p class="p">What your agent records in test mode, as it happens.</p></div>
-        <span class="chip chip-good" style="margin-top:6px"><span class="dot"></span>Live</span>
+        <div class="head"><h1 class="h1" id="h-title">Your agent, on this computer</h1><p class="p" id="h-say">What your agent records in test mode, as it happens.</p></div>
+        <span class="chip chip-good" style="margin-top:6px"><span class="dot"></span>Listening</span>
       </div>
       <div class="tiles">
         <div class="tile"><span class="label">Entries</span><b id="h-count">0</b><span class="small" id="h-count-sub"></span></div>
         <div class="tile"><span class="label">Sealed</span><b id="h-sealed">0</b><span class="small">by the test witness</span></div>
-        <div class="tile"><span class="label">Last entry</span><b id="h-last">–</b><span class="small">UTC</span></div>
+        <div class="tile"><span class="label">Last entry</span><b id="h-last">–</b><span class="small" id="h-last-day"></span></div>
       </div>
       <div class="box">
         <table class="tb"><thead><tr><th style="width:96px">When</th><th>What happened</th><th style="width:96px">Status</th><th style="width:70px"></th></tr></thead><tbody id="home-rows"></tbody></table>
@@ -289,8 +337,9 @@ tallwright.init()<button class="cp" data-copy="import tallwright_cloud as tallwr
       <div class="row">
         <button class="btn btn-quiet" data-go="welcome">Show the guide again</button>
         <span style="flex:1"></span>
-        <span class="small">Ready for real proofs?</span>
-        <button class="btn btn-secondary btn-sm" data-go="live">Go live</button>
+        <span class="small" id="h-ready">Ready for real proofs?</span>
+        <button class="btn btn-secondary btn-sm" id="h-live" data-go="live">Go live</button>
+        <button class="btn btn-primary" id="h-connect" data-go="agent" hidden>Connect your agent →</button>
       </div>
     </div>
   </section>
@@ -316,8 +365,9 @@ tallwright.init()<button class="cp" data-copy="import tallwright_cloud as tallwr
 "use strict";
 const $ = (id) => document.getElementById(id);
 const show = (id, on = true) => { $(id).hidden = !on; };
-const VIEWS = ["welcome", "recorded", "check", "agent", "done", "live", "home"];
-const STEP = { welcome: 0, recorded: 0, check: 1, agent: 2, done: 3, live: 3, home: 3 };
+const VIEWS = ["welcome", "recorded", "check", "result", "agent", "simulated", "done", "live", "home"];
+const STEP = { welcome: 0, recorded: 0, check: 1, result: 1.5, agent: 2, simulated: 2, done: 3, live: 3, home: 3 };
+let simulated = [];
 let view = "welcome", before = "welcome", current = null, state = null, agentsBefore = 0, cheat = null;
 
 async function api(path, body) {
@@ -326,7 +376,12 @@ async function api(path, body) {
   if (!asked.ok) throw new Error(answer.error || `the test mode answered ${asked.status}`);
   return answer;
 }
-const utc = (at) => (at ? at.slice(11, 19) + " UTC" : "");
+// Times as the reader's own clock shows them, UTC on hover, as in the backoffice.
+const at = (stamp) => new Date(stamp);
+const clock = (stamp) => (stamp ? at(stamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }) : "");
+const day = (stamp) => at(stamp).toLocaleDateString([], { day: "numeric", month: "short" });
+const today = (stamp) => at(stamp).toDateString() === new Date().toDateString();
+function putTime(el, stamp) { el.textContent = today(stamp) ? clock(stamp) : `${day(stamp)}, ${clock(stamp).slice(0, 5)}`; el.title = stamp.slice(0, 19).replace("T", " ") + " UTC"; }
 const short = (h) => (h ? h.slice(0, 10) + "…" + h.slice(-6) : "–");
 function toast(text) { const t = $("toast"); t.textContent = text; t.hidden = false; setTimeout(() => (t.hidden = true), 1800); }
 
@@ -347,10 +402,10 @@ function go(next) {
 
 function row(entry, withCheck) {
   const tr = document.createElement("tr");
-  const t = document.createElement("td"); t.className = "t"; t.textContent = entry.time;
+  const t = document.createElement("td"); t.className = "t"; putTime(t, entry.timestamp);
   const what = document.createElement("td"); what.textContent = entry.what;
   const q = document.createElement("span"); q.className = "q";
-  q.textContent = (entry.sample ? "sample · " : "") + (entry.content ?? "content kept elsewhere");
+  q.textContent = (entry.sample ? `${entry.sample} · ` : "") + (entry.content ?? "content kept elsewhere");
   what.append(q);
   const s = document.createElement("td");
   s.innerHTML = entry.sealed ? '<span class="chip chip-good">Sealed</span>' : '<span class="chip chip-wait pulse"><span class="dot"></span>Sealing…</span>';
@@ -382,33 +437,57 @@ function render() {
   if (view === "recorded" && current) {
     const entry = state.entries.find((e) => e.record_id === current.record_id && e.customer === current.customer) || current;
     current = entry;
-    $("rec-t").textContent = entry.time; $("rec-what").textContent = entry.what;
+    putTime($("rec-t"), entry.timestamp); $("rec-what").textContent = entry.what;
     $("rec-content").textContent = entry.content ?? ""; $("rec-fp").textContent = "fingerprint " + short(entry.fingerprint);
     $("rec-folder").textContent = entry.folder;
     $("rec-s").innerHTML = entry.sealed ? '<span class="chip chip-good">Sealed</span>' : '<span class="chip chip-wait pulse"><span class="dot"></span>Sealing…</span>';
-    $("rec-log").textContent = state.log.slice(-6).join("\n");
+    const log = $("rec-log"); log.textContent = "";
+    for (const line of state.log.slice(-6)) {
+      const [, before, word, after] = line.match(/^(\S+ {2})(recorded|sealed|checked|proof)(.*)$/) || [null, line, "", ""];
+      const w = document.createElement("span"); w.textContent = word; if (word === "sealed") w.className = "ok";
+      log.append(before, w, after + "\n");
+    }
     if (entry.sealed) {
       $("rec-h").textContent = "Sealed.";
-      $("rec-p").textContent = `Sealed at ${utc(entry.sealed_at)} by the test witness on this computer. The entry itself never left it.`;
+      $("rec-p").textContent = `From now on, any change to this entry shows. Sealed at ${clock(entry.sealed_at)} by the test witness on this computer.`;
+      document.querySelector("#steps .step").className = "step step-done";
       show("rec-next");
     }
   }
   if (view === "agent" && state.from_agents > agentsBefore) setTimeout(() => view === "agent" && go("done"), 1500);
+  if (view === "simulated") {
+    const made = state.entries.filter((e) => simulated.includes(e.record_id)).map((e) => ({ ...e, sample: null }));
+    const over = made.length === simulated.length && made.every((e) => e.sealed);
+    rows("sim-rows", made);
+    $("sim-h").textContent = over ? "That is how your agent will look here." : "A simulated agent is at work…";
+    $("sim-p").textContent = over
+      ? "It answered a customer and moved an appointment. Each step was recorded and sealed as it happened."
+      : "A customer asks to move an appointment. Watch each step arrive, here and in your terminal.";
+    show("sim-ic", over); show("sim-end", over);
+  }
   if (view === "done") {
     rows("done-rows", state.entries.filter((e) => !e.sample).slice(0, 8));
   }
   if (view === "home") {
     $("h-count").textContent = state.count;
-    $("h-count-sub").textContent = state.count === 1 ? "entry on this computer" : "on this computer";
-    $("h-sealed").textContent = state.sealed === state.count ? (state.count ? `All ${state.count}` : "0") : `${state.sealed} of ${state.count}`;
-    $("h-last").textContent = state.entries.length ? state.entries[0].time : "–";
+    $("h-count-sub").textContent = "on this computer";
+    // Samples alone are not an agent: the guide's last step is what comes next, not going live.
+    const connected = state.from_agents > 0;
+    $("h-title").textContent = connected ? "Your agent, on this computer" : "No agent connected yet.";
+    $("h-say").textContent = connected ? "What your agent records in test mode, as it happens." : "Only sample entries so far. Connect your agent, and what it does shows up here.";
+    show("h-ready", connected); show("h-live", connected); show("h-connect", !connected);
+    $("h-sealed").textContent = state.sealed === state.count ? (state.count ? "All" : "0") : `${state.sealed} of ${state.count}`;
+    const last = state.entries[0];
+    $("h-last").textContent = last ? clock(last.timestamp) : "–";
+    $("h-last-day").textContent = !last ? "" : today(last.timestamp) ? "today" : day(last.timestamp);
     $("h-folder").textContent = state.evidence;
     rows("home-rows", state.entries.slice(0, 50));
   }
 }
 
 async function poll() {
-  try { state = await api("/api/state"); render(); } catch (e) { /* the server stopped: the page keeps what it showed */ }
+  try { state = await api("/api/state"); show("stopped", false); } catch (e) { return show("stopped"); }
+  render();
 }
 
 $("edit-link").onclick = () => { show("sample-view", false); show("sample-text"); show("edit-link", false); $("sample-text").focus(); };
@@ -434,59 +513,68 @@ function verdict(id, report, good) {
   v.querySelector("b").textContent = ok ? "Verification passed. Unchanged since it was sealed." : "Verification failed. Changed after it was sealed.";
   const content = report.checks.find((c) => c.name === "disclosed_payload");
   v.querySelector("span").textContent = ok
-    ? `Sealed at ${utc(report.sealed_at)} by the test witness on this computer.`
+    ? `Sealed at ${clock(report.sealed_at)} by the test witness on this computer.`
     : (content && !content.passed
-        ? `The content no longer matches the fingerprint sealed at ${utc(report.sealed_at)}. Anyone who checks it sees this, without asking you or us.`
+        ? `The content no longer matches the fingerprint sealed at ${clock(report.sealed_at)}. Anyone who checks it sees this, without asking you or us.`
         : "The verifier found a check that did not hold: " + report.checks.filter((c) => !c.passed).map((c) => c.name).join(", "));
   v.querySelector(".fp").textContent = `sealed fingerprint ${short(report.fingerprint_sealed)} · this ${good ? "entry" : "copy"} ${short(report.fingerprint_now)}`;
   show(id);
 }
 
+// A long entry (a model call, with its whole conversation) shows the part around the change, not all of it.
+const tail = (t, n) => (t.length > n ? "…" + t.slice(-n) : t);
+const head = (t, n) => (t.length > n ? t.slice(0, n) + "…" : t);
+const entryOf = () => ({ customer: current.customer, record_id: current.record_id });
 function startCheck() {
   if (!current) { const first = state && state.entries.find((e) => e.sealed); if (!first) return go("welcome"); current = first; }
-  for (const id of ["b1-v", "b2", "b2-files", "b2-note", "b3", "b3-v", "b-end", "b-trust", "c-own", "check-err"]) show(id, false);
+  for (const id of ["b1-v", "b2", "b2-files", "b2-note", "b3", "b3-v", "b-end", "c-own", "check-err"]) show(id, false);
   for (const id of ["b1-go", "b2-go", "b3-go", "c-copy"]) show(id);
-  cheat = null;
-  $("c-name1").textContent = $("c-name2").textContent = `${current.record_id} · the original`;
-  $("c-name3").textContent = `${current.record_id} · modified copy`;
+  $("b-trust").open = false; cheat = null;
   $("c-original").textContent = $("c-original2").textContent = current.content ?? "the content is kept elsewhere";
   $("proof-link").href = `/api/proof?customer=${encodeURIComponent(current.customer)}&record_id=${encodeURIComponent(current.record_id)}`;
-  api("/api/verify", { customer: current.customer, record_id: current.record_id, change: "auto" }).then((r) => {
-    cheat = r; $("b2-btn").textContent = r.diff && r.diff[1] ? `Change ${r.diff[1]} to ${r.diff[2]}` : "Change one character";
-    if (r.original) $("c-original").textContent = $("c-original2").textContent = r.original;
+  api("/api/change", entryOf()).then((r) => {
+    cheat = r; const [a, was, changed, c] = r.diff || ["", "", "", ""];
+    $("b2-btn").textContent = was ? `Change ${was} to ${changed}` : "Change one character";
+    if (r.diff) $("c-original2").textContent = tail(a, 90) + was + head(c, 120);
   }).catch(() => {});
 }
 function failed(e) { $("check-err").textContent = e.message; show("check-err"); }
 $("b1-btn").onclick = async () => {
   try {
-    const r = await api("/api/verify", { customer: current.customer, record_id: current.record_id, change: null });
-    show("b1-go", false); verdict("b1-v", r, true); setTimeout(() => show("b2"), 400);
+    const r = await api("/api/verify", { ...entryOf(), change: null });
+    show("b1-go", false); verdict("b1-v", r, true);
+    setTimeout(() => (cheat && cheat.diff ? show("b2") : checked()), 400);
   } catch (e) { failed(e); }
 };
-$("b2-btn").onclick = async () => {
-  try {
-    if (!cheat) cheat = await api("/api/verify", { customer: current.customer, record_id: current.record_id, change: "auto" });
-    show("b2-go", false); show("b2-files");
-    const el = $("c-copy"); el.textContent = "";
-    const [a, , now, c] = cheat.diff || [cheat.content || "", "", "", ""];
-    const mk = document.createElement("mark"); mk.textContent = now; el.append(a, mk, c);
-    show("b2-note"); setTimeout(() => show("b3"), 400);
-  } catch (e) { failed(e); }
+$("b2-btn").onclick = () => {
+  show("b2-go", false); show("b2-files");
+  const el = $("c-copy"), [a, , changed, c] = cheat.diff, mk = document.createElement("mark");
+  mk.textContent = changed; el.textContent = ""; el.append(tail(a, 90), mk, head(c, 120));
+  show("b2-note"); setTimeout(() => show("b3"), 400);
 };
 $("b2-own").onclick = () => {
   show("b2-go", false); show("b2-files"); show("c-copy", false); show("c-own");
-  $("c-own").value = cheat && cheat.original ? cheat.original : (current.content || ""); $("c-own").focus(); cheat = null;
+  $("c-own").value = cheat.original; $("c-own").focus();
 };
-$("c-own").oninput = () => { const changed = $("c-own").value !== ((current && current.content) || ""); show("b3", changed); show("b2-note", changed); show("b3-go"); show("b3-v", false); };
+$("c-own").oninput = () => {
+  const changed = $("c-own").value !== cheat.original;
+  show("b3", changed); show("b2-note", changed); show("b3-go"); show("b3-v", false);
+};
 $("b3-btn").onclick = async () => {
   try {
-    const own = !$("c-own").hidden;
-    const r = own ? await api("/api/verify", { customer: current.customer, record_id: current.record_id, change: { text: $("c-own").value } }) : cheat;
-    show("b3-go", false); verdict("b3-v", r, false);
-    setTimeout(() => { show("b-end"); show("b-trust"); }, 500);
+    const r = await api("/api/verify", { ...entryOf(), change: $("c-own").hidden ? "auto" : { text: $("c-own").value } });
+    show("b3-go", false); verdict("b3-v", r, false); setTimeout(checked, 500);
   } catch (e) { failed(e); }
 };
-$("again").onclick = () => { startCheck(); window.scrollTo(0, 0); };
+// The check is done: the one thing left is its result, on a page of its own, which says so and what it was for.
+function checked() {
+  show("b-end");
+  $("b-end").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+$("sim-btn").onclick = async () => {
+  try { simulated = (await api("/api/simulate", {})).record_ids; go("simulated"); } catch (e) { toast(e.message); }
+};
+$("again").onclick = () => go("check");
 $("back").onclick = () => go(before === "live" ? "home" : before);
 for (const b of document.querySelectorAll("[data-go]")) b.addEventListener("click", () => go(b.dataset.go));
 for (const b of document.querySelectorAll("[data-copy]")) b.addEventListener("click", async () => { await navigator.clipboard.writeText(b.dataset.copy); toast("Copied"); });

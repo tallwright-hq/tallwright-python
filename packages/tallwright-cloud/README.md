@@ -368,12 +368,14 @@ changed answers 1, `bundle: INVALID`. The lines that do all three are in
 recording door on `127.0.0.1:8462`, one log per customer, a test witness that seals within a second, and
 a page that shows what was recorded and checks it with the published verifier. Nothing is sent anywhere,
 and the log, the keys and the evidence stay in `~/.tallwright/test-mode` (`TALLWRIGHT_TEST_HOME`).
+`tallwright-cloud dev --fresh` starts empty and moves what was recorded before aside.
 
 An agent records there with `TALLWRIGHT_KEY=local` and the same `tallwright.init()` as live: the same code
 path, from the commitment to the receipt. `tallwright.customer(...)` keeps a log per customer there too.
 Its evidence goes to the test mode's folder unless `TALLWRIGHT_EVIDENCE` names another, so the page can
 show it. A proof downloaded from the page verifies with `evidence-verify`. Because you hold every key, it
-proves nothing to anyone else. Going live changes only the key: `tallwright-cloud setup` replaces `local`
+proves nothing to anyone else. If test mode is not running, `init()` says so in the log and
+Tallwright stays off, as it does without a key. Going live changes only the key: `tallwright-cloud setup` replaces `local`
 with your recording key.
 
 ## The command line
@@ -386,7 +388,7 @@ tallwright-cloud resend [ID …]          send pending records again, byte for b
 tallwright-cloud gaps                   numbers missing from a session's sequence
 tallwright-cloud export ID DIR          copy one record's evidence into a folder, for the verifier
 tallwright-run COMMAND [ARGUMENT …]     run a program with init() called at the start of every Python it starts
-tallwright-cloud dev [--port N]         test mode on this computer: a log, a test witness and a page
+tallwright-cloud dev [--fresh]          test mode on this computer: a log, a test witness and a page
 tallwright-cloud example                a short agent with real model calls, recorded in test mode
 ```
 

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 import webbrowser
 from collections.abc import Sequence
@@ -397,6 +398,18 @@ def setup(args: argparse.Namespace) -> int:
     return 0
 
 
+#: The outcome in a line of test mode: the second word of a sealing, the verdict of a check.
+OUTCOME = re.compile(r"(?<=^\d\d:\d\d:\d\d  )sealed(?=  )|(?<=  )(?:passed|failed)(?=, \w+ \w+ it was sealed$|$)")
+
+
+def _say_painted(line: str) -> None:
+    """A line of test mode, its outcome in colour where a person reads it (a terminal, unless NO_COLOR is set):
+    ``sealed`` and ``passed`` green, ``failed`` red."""
+    if sys.stdout.isatty() and not os.environ.get("NO_COLOR"):
+        line = OUTCOME.sub(lambda found: f"\033[{31 if found[0] == 'failed' else 32}m{found[0]}\033[0m", line, count=1)
+    _say(line)
+
+
 def dev(args: argparse.Namespace) -> int:
     """Test mode: the door, the test witness and the page, on this computer, until Ctrl+C."""
     try:
@@ -416,7 +429,9 @@ def dev(args: argparse.Namespace) -> int:
             webbrowser.open(url)
 
     try:
-        server.serve(home, args.port, say=_say, ready=ready)
+        if sys.platform == "win32":
+            os.system("")  # noqa: S605, S607 - turns on the colours of an older Windows console, and runs nothing
+        server.serve(home, args.port, say=_say_painted, ready=ready, fresh=args.fresh)
     except KeyboardInterrupt:
         _say("\n  Test mode stopped. What was recorded stays; run tallwright-cloud dev to see it again.")
         return 0
@@ -448,6 +463,7 @@ def parser() -> argparse.ArgumentParser:
     testing = sub.add_parser("dev", help="test mode: a log, a witness and a page on this computer")
     testing.set_defaults(run=dev)
     testing.add_argument("--port", type=int, default=local.PORT)
+    testing.add_argument("--fresh", action="store_true", help="start empty; what was recorded before is moved aside, not deleted")
     testing.add_argument("--no-browser", action="store_true", help="print the address instead of opening it")
     sub.add_parser("example", help="a short agent with real model calls, recorded in test mode").set_defaults(run=example)
     for name, run, help_ in (

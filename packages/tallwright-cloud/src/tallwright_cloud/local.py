@@ -15,7 +15,9 @@ recorded from any folder it ran in.
 from __future__ import annotations
 
 import os
+import socket
 from pathlib import Path
+from urllib.parse import urlsplit
 
 #: The key that turns test mode on.
 KEY = "local"
@@ -34,6 +36,17 @@ def home() -> Path:
 def evidence() -> Path:
     """The evidence a recorder in test mode keeps when nothing else was named."""
     return home() / "evidence"
+
+
+def running(url: str, wait: float = 1.0) -> bool:
+    """Whether anything listens at ``url``: asked once, as recording starts. Without it, each record of an agent
+    whose test mode was never started would wait through every attempt."""
+    at = urlsplit(url)
+    try:
+        socket.create_connection((at.hostname or "127.0.0.1", at.port or (443 if at.scheme == "https" else 80)), wait).close()
+    except OSError:
+        return False
+    return True
 
 
 def key_for(customer: str) -> str:

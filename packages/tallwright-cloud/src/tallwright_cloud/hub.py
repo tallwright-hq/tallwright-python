@@ -166,6 +166,12 @@ def _recorder_for(
         )
     else:
         made = Tallwright(ingest, key, kept, timeout=timeout, on_problem=on_problem)
+    if key == local.KEY and isinstance(made, Customers) and not local.running(made.url):
+        made.close()
+        raise OSError(
+            f"test mode is not running at {made.url}. Start it in a second terminal with `tallwright-cloud dev`, "
+            "then run your agent again"
+        )
     del key
     if isinstance(kept, store.S3Evidence) and (problems := kept.check()):
         # Once, before anything records: a bucket that replaces what it was told to create only if absent would
