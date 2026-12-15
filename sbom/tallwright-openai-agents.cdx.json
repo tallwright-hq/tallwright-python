@@ -1260,7 +1260,7 @@
       "version": "1.10.0"
     },
     {
-      "bom-ref": "tallwright-cloud==1.0.0rc13",
+      "bom-ref": "tallwright-cloud==1.0.0rc14",
       "description": "Tallwright - Cloud Proof from Python: the content stays with you, a salted address is recorded",
       "externalReferences": [
         {
@@ -1293,9 +1293,9 @@
         }
       ],
       "name": "tallwright-cloud",
-      "purl": "pkg:pypi/tallwright-cloud@1.0.0rc13",
+      "purl": "pkg:pypi/tallwright-cloud@1.0.0rc14",
       "type": "library",
-      "version": "1.0.0rc13"
+      "version": "1.0.0rc14"
     },
     {
       "bom-ref": "tallwright-core==0.1.2",
@@ -1754,7 +1754,7 @@
     {
       "dependsOn": [
         "openai-agents==0.24.0",
-        "tallwright-cloud==1.0.0rc13",
+        "tallwright-cloud==1.0.0rc14",
         "tallwright-core==0.1.2"
       ],
       "ref": "root-component"
@@ -1789,7 +1789,7 @@
         "root-component",
         "tallwright-core==0.1.2"
       ],
-      "ref": "tallwright-cloud==1.0.0rc13"
+      "ref": "tallwright-cloud==1.0.0rc14"
     },
     {
       "dependsOn": [
@@ -1862,7 +1862,7 @@
       ],
       "name": "tallwright-openai-agents",
       "type": "library",
-      "version": "0.1.4"
+      "version": "0.1.5"
     },
     "properties": [
       {

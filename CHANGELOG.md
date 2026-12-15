@@ -1,5 +1,19 @@
 # Changelog
 
+## tallwright-cloud 1.0.0rc14, tallwright-openai-agents 0.1.5, tallwright-otel 0.1.9
+
+`pip install tallwright-cloud==1.0.0rc14`. `tallwright-core` 0.1.2, `tallwright-verifier` 0.1.2,
+`tallwright-langgraph` 0.1.4 and `tallwright-mcp` 0.1.5 are unchanged.
+
+- Which agent: `tallwright.customer("4711", agent="agent-83")` and `tallwright.set_customer(...)` take your
+  own id for the agent beside your id for the customer. Every entry names it, and the backoffice shows and
+  filters by it. `tallwright.agent(...)` and `tallwright.set_agent(...)` name another agent within one
+  conversation.
+- `tallwright-openai-agents` names each record's agent by the Agents SDK's own name for it, and
+  `tallwright-otel` by the `gen_ai.agent.id` or `gen_ai.agent.name` of the span, where your code gives no id.
+  The id travels in the clear, as `action_type` does.
+- On the wire it is `agent_id`, an optional field of a line; the record holds it as `agent_system_id`.
+
 ## tallwright-cloud 1.0.0rc13
 
 `pip install tallwright-cloud==1.0.0rc13`. `tallwright-core` 0.1.2, `tallwright-verifier` 0.1.2,

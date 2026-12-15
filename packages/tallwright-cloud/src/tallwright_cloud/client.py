@@ -77,7 +77,7 @@ from .errors import (
     Unauthorized,
 )
 from .evidence import DISCLOSURE, Evidence
-from .ids import Minter, checked_record_id
+from .ids import Minter, checked_record_id, current_agent
 from .receipt import Receipt, UnreadableReceipt
 from .sender import Flushed, Sender
 from .store import EvidenceStore, store_of
@@ -191,6 +191,7 @@ def line_for(
     action_type: str | None = None,
     actor_authority: str | None = None,
     timestamp: str | None = None,
+    agent_id: str | None = None,
 ) -> bytes:
     """The one line the door is sent: RFC 8785, so the same fields are the same bytes whoever sends them.
 
@@ -198,7 +199,8 @@ def line_for(
     the two to each other.
     """
     fields = {"record_id": record_id, "payload_hash": payload_hash}
-    for key, value in (("action_type", action_type), ("actor_authority", actor_authority), ("timestamp", timestamp)):
+    stated = (("action_type", action_type), ("actor_authority", actor_authority), ("agent_id", agent_id), ("timestamp", timestamp))
+    for key, value in stated:
         if value is not None:
             fields[key] = value
     return canonicalize(fields) + b"\n"
@@ -415,7 +417,12 @@ class Tallwright:
         moment = _moment(timestamp)
         name = named if named is not None else self._minter.next()
         line = line_for(
-            name, committed.payload_hash, action_type=action, actor_authority=authority, timestamp=moment
+            name,
+            committed.payload_hash,
+            action_type=action,
+            actor_authority=authority,
+            timestamp=moment,
+            agent_id=current_agent.get(),
         )
         where = self._evidence.begin(name, committed, line, self._binding)
         return name, committed.payload_hash, line, where

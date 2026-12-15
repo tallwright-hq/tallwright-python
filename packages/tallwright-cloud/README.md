@@ -118,9 +118,9 @@ or a redirect stops sending for that client; every record stays pending until a 
 |---|---|
 | `payload_hash`: the address of `salt ‖ content` | the content |
 | `record_id` | the 32-byte salt |
-| `action_type`, `actor_authority`, `timestamp` when you give them | `disclosure.json`: both, in the form the public verifier reads |
+| `action_type`, `actor_authority`, `agent_id`, `timestamp` when you give them | `disclosure.json`: both, in the form the public verifier reads |
 
-`record_id`, `action_type`, `actor_authority` and `timestamp` travel in the clear and are sealed into
+`record_id`, `action_type`, `actor_authority`, `agent_id` and `timestamp` travel in the clear and are sealed into
 every exhibit. Name events, kinds and rules in them, never people: the client refuses a space or an
 `@` in the two named fields, which catches the easy mistakes and not all of them.
 
@@ -294,6 +294,21 @@ way back and the same call tried again, the 409 it meets says so (`EnvironmentEx
 create you issue again later is a new call and says `maybe_ours` false. Either way,
 `account.new_key(error.environment.id)` gives the Environment a key you hold. `account.find`,
 `account.environments`, `account.close` do what their names say.
+
+## Which agent
+
+```python
+with tallwright.customer("4711", agent="agent-83"):  # your own ids for the customer and for the agent
+    tallwright.submit({"slot": "09:00"}, action_type="appointment.booked")
+```
+
+When a customer has more than one agent, every entry made inside names the one at work, and the backoffice
+shows and filters by it. It is your own system's id for the agent: up to 120 printable ASCII characters, a
+number or a UUID as it is. One that cannot travel is left out and the log says so; the entry is made all the
+same. A customer starts with the agent it names, so a conversation never inherits another's.
+`tallwright.agent(id)` inside the block, or `tallwright.set_agent(id)`, names another agent the first one
+hands over to. Where you give no id, `tallwright-openai-agents` takes the name the Agents SDK has for the
+agent, and `tallwright-otel` the span's `gen_ai.agent.id` or `gen_ai.agent.name`.
 
 ## One conversation, one run
 

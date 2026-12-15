@@ -33,7 +33,7 @@ from __future__ import annotations
 from .account import Account, AccountError, Environment, EnvironmentExists, Made, Secret
 from .client import Capture, Exhibits, Status, Tallwright
 from .environments import Environments
-from .hub import capture, close, current, customer, flush, init, integrations, recorder, session, set_customer, submit
+from .hub import agent, capture, close, current, customer, flush, init, integrations, recorder, session, set_agent, set_customer, submit
 from .onekey import Customers
 from .errors import (
     AccountClosed,
@@ -55,11 +55,13 @@ from .receipt import Receipt
 from .sender import Flushed
 from .store import EvidenceStore, LocalEvidence, S3Evidence
 
-__version__ = "1.0.0rc13"
+__version__ = "1.0.0rc14"
 
 __all__ = [
     "init",
+    "agent",
     "customer",
+    "set_agent",
     "set_customer",
     "session",
     "submit",

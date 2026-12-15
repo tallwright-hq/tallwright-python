@@ -194,8 +194,8 @@ def what_differs(held: Held, sent: dict[str, Any]) -> list[str]:
     Every field the line stated must be in the record as stated, the fields it left out must be absent
     (or, for the time, filled in by the door), the event type must be the one the line's ``action_type``
     makes it, and the record must claim no capture tier: a record handed over was observed by nobody.
-    The deployment's own fields (which agent, which version, whose deployment, which retention class)
-    are the door's to state and are not held to the line. ``anchor_receipt`` and
+    The deployment's own fields (which version, whose deployment, which retention class, and which agent
+    when the line named none) are the door's to state and are not held to the line. ``anchor_receipt`` and
     ``certification_pointer`` stand outside the record's hash and the door never writes them: an exhibit
     that carries either was changed after it was sealed, by somebody who is not the door.
     """
@@ -207,6 +207,8 @@ def what_differs(held: Held, sent: dict[str, Any]) -> list[str]:
     ]
     if "timestamp" in sent and record.timestamp != sent["timestamp"]:
         differs.append("timestamp")
+    if "agent_id" in sent and record.agent_system_id != sent["agent_id"]:
+        differs.append("agent_id")
     if record.event_type.value != ("ACTION_TRIGGERED" if sent.get("action_type") else "CONTEXT_RECEIVED"):
         differs.append("event_type")
     tiers = record.gap_manifest

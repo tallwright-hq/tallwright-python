@@ -35,12 +35,15 @@ refused is most often a person's name or address. A ``customer_ref`` is held to 
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import secrets
 import threading
+import uuid
 import weakref
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 
 #: Device names Windows will not create a folder under, with or without an extension.
@@ -112,6 +115,47 @@ def checked_ref(customer_ref: object) -> str:
             "repeated here"
         )
     return customer_ref
+
+
+#: Which agent acts here, by your own id for it (:func:`tallwright_cloud.customer`, :func:`tallwright_cloud.agent`).
+current_agent: ContextVar[str | None] = ContextVar("tallwright_agent", default=None)
+#: What an agent's id may be: one line of printable ASCII, as long as the door takes it (``agent_id``).
+_AGENT = re.compile(r"[!-~](?:[ -~]{0,118}[!-~])?")
+
+
+def agent_named(agent: object) -> str | None:
+    """Your id for an agent as it travels, or None when there is none.
+
+    A number or a UUID is taken as its text. One the door would not take is left out and the log says so: it is named
+    in the middle of a conversation, and the record matters more than its label. It is never cut, because half an id is
+    another agent's.
+    """
+    named = _as_agent(agent)
+    if named is None and agent is not None:
+        logging.getLogger("tallwright_cloud").warning(
+            "an agent's id is 1 to 120 printable ASCII characters on one line; this one is not, so the entries do not name it"
+        )
+    return named
+
+
+def _as_agent(agent: object) -> str | None:
+    if isinstance(agent, (int, uuid.UUID)) and not isinstance(agent, bool):
+        agent = str(agent)
+    return agent.strip() if isinstance(agent, str) and _AGENT.fullmatch(agent.strip()) else None
+
+
+@contextmanager
+def agent_unless_named(agent: object) -> Iterator[None]:
+    """For an integration whose framework knows the agent: it is named by that, unless your code named it already.
+    A name that is no id here is left out without a word: nobody chose it as one."""
+    if current_agent.get() is not None:
+        yield
+        return
+    token = current_agent.set(_as_agent(agent))
+    try:
+        yield
+    finally:
+        current_agent.reset(token)
 
 
 class Session:

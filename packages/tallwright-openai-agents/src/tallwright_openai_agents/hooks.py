@@ -37,6 +37,7 @@ from typing import Any
 
 from agents import RunHooks
 from tallwright_cloud import Flushed, Tallwright, handoff, hub
+from tallwright_cloud.ids import agent_unless_named
 from tallwright_core.redact import CREDENTIAL_KEYS
 
 from .projection import action_payload, context_payload, handoff_payload, result_payload
@@ -95,7 +96,11 @@ class TallwrightHooks(RunHooks[Any]):
         self._used.setdefault(id(client), client)
         return client
 
-    async def _hand(self, context: Any, what: str, build: Callable[[], tuple[Any, str | None]]) -> None:
+    async def _hand(self, context: Any, agent: Any, what: str, build: Callable[[], tuple[Any, str | None]]) -> None:
+        with agent_unless_named(getattr(agent, "name", None)):
+            await self._record(context, what, build)
+
+    async def _record(self, context: Any, what: str, build: Callable[[], tuple[Any, str | None]]) -> None:
         try:
             content, action_type = build()
             client = self._of(context)
@@ -111,13 +116,13 @@ class TallwrightHooks(RunHooks[Any]):
             LOG.warning("%s was not recorded: %s; the run goes on (best effort)", what, type(failed).__name__)
 
     async def on_llm_start(self, context: Any, agent: Any, system_prompt: str | None, input_items: list[Any]) -> None:
-        await self._hand(context, "the model's context", lambda: (context_payload(agent, system_prompt, input_items, self._keys), None))
+        await self._hand(context, agent, "the model's context", lambda: (context_payload(agent, system_prompt, input_items, self._keys), None))
 
     async def on_tool_start(self, context: Any, agent: Any, tool: Any) -> None:
-        await self._hand(context, "a tool call", lambda: action_payload(context, agent, tool, self._keys))
+        await self._hand(context, agent, "a tool call", lambda: action_payload(context, agent, tool, self._keys))
 
     async def on_tool_end(self, context: Any, agent: Any, tool: Any, result: Any) -> None:
-        await self._hand(context, "a tool's result", lambda: (result_payload(context, tool, result, self._keys), None))
+        await self._hand(context, agent, "a tool's result", lambda: (result_payload(context, tool, result, self._keys), None))
 
     async def on_handoff(self, context: Any, from_agent: Any, to_agent: Any) -> None:
-        await self._hand(context, "a handoff", lambda: (handoff_payload(from_agent, to_agent), "handoff"))
+        await self._hand(context, from_agent, "a handoff", lambda: (handoff_payload(from_agent, to_agent), "handoff"))

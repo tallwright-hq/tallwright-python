@@ -57,7 +57,7 @@ from opentelemetry.sdk.trace import ReadableSpan, Span, SpanProcessor, TracerPro
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 from tallwright_cloud import Tallwright, hub
 from tallwright_cloud.hub import resolved
-from tallwright_cloud.ids import Session, current_session
+from tallwright_cloud.ids import Session, agent_unless_named, current_agent, current_session
 from tallwright_core.redact import CREDENTIAL_KEYS, scrub
 
 LOG = logging.getLogger("tallwright_otel")
@@ -118,6 +118,8 @@ class _Ended:
     client: Tallwright
     #: The session the span ended in (``tallwright_cloud.session``), so its records are that run's.
     session: Session | None = None
+    #: The agent at work there, when your code named it (``tallwright_cloud.customer``).
+    agent: str | None = None
 
 
 def _value(raw: Any) -> Any:
@@ -216,7 +218,7 @@ class TallwrightSpanProcessor(SpanProcessor):
         except Exception as unresolved:  # noqa: BLE001 - best effort must not end the tracing
             LOG.warning("a %s span was not recorded: %s (best effort)", operation, unresolved)
             return
-        ended = _Ended(span.name, attributes, span.start_time, span.end_time, _where(span), client, current_session.get())
+        ended = _Ended(span.name, attributes, span.start_time, span.end_time, _where(span), client, current_session.get(), current_agent.get())
         self._forked()
         with self._lock:
             full = len(self._queue) >= self._size
@@ -304,16 +306,19 @@ class TallwrightSpanProcessor(SpanProcessor):
                     self._lock.wait()
                 ended = self._queue.popleft()
             operation = ended.attributes.get("gen_ai.operation.name")
-            started = current_session.set(ended.session)
+            started, acting = current_session.set(ended.session), current_agent.set(ended.agent)
             try:
-                if operation == "execute_tool":
-                    self._tool(ended)
-                else:
-                    self._inference(ended)
+                # Named by your code, or by the span itself where its framework fills in the standard's fields.
+                with agent_unless_named(ended.attributes.get("gen_ai.agent.id") or ended.attributes.get("gen_ai.agent.name")):
+                    if operation == "execute_tool":
+                        self._tool(ended)
+                    else:
+                        self._inference(ended)
             except Exception as failed:  # noqa: BLE001 - best effort must not end the thread or the tracing
                 LOG.warning("a %s span was not recorded: %s (best effort)", operation, type(failed).__name__)
             finally:
                 current_session.reset(started)
+                current_agent.reset(acting)
                 with self._lock:
                     self._done += 1
                     self._lock.notify_all()

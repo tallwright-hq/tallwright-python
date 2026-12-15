@@ -43,7 +43,7 @@ from tallwright_verifier.rfc3161 import TimestampToken, _token_bytes
 from tallwright_verifier.signature import Signature
 from tallwright_verifier.verify import VerificationReport, verify_bundle
 
-from ..ids import checked_ref
+from ..ids import agent_named, checked_ref
 
 #: Who runs this log and its witness: this computer, both. Named once, so the policy cannot claim two.
 OPERATOR = "this-computer"
@@ -57,7 +57,7 @@ DEPLOYED = {
     "deployer_operator_id": OPERATOR,
     "retention_class": "test",
 }
-LINE_FIELDS = frozenset({"record_id", "payload_hash", "action_type", "actor_authority", "timestamp"})
+LINE_FIELDS = frozenset({"record_id", "payload_hash", "action_type", "actor_authority", "agent_id", "timestamp"})
 RECEIPT_SCHEMA = "tallwright-receipt/1"
 RECEIPT_NOTE = (
     "a confirmation, not a proof: unsigned, and no witness has seen this record until an anchor "
@@ -257,6 +257,8 @@ class Book:
             raise Refused(f"line {number} is not a usable record: record_id must be a non-empty string")
         if not isinstance(address, str) or not is_content_address(address):
             raise Refused(f"line {number} is not a usable record: payload_hash is not a content address")
+        if "agent_id" in line and (not isinstance(line["agent_id"], str) or agent_named(line["agent_id"]) != line["agent_id"]):
+            raise Refused(f"line {number} is not a usable record: agent_id is 1 to 120 printable ASCII characters")
         action = line.get("action_type")
         try:
             return Record(
@@ -267,7 +269,7 @@ class Book:
                 event_type=EventType.ACTION_TRIGGERED if action else EventType.CONTEXT_RECEIVED,
                 action_type=action or None,
                 actor_authority=line.get("actor_authority"),
-                **DEPLOYED,
+                **{**DEPLOYED, **({"agent_system_id": line["agent_id"]} if "agent_id" in line else {})},
             )
         except ValidationError as refused:
             first = refused.errors()[0]
@@ -345,6 +347,7 @@ def _same_event(held: Record, line: dict[str, Any]) -> bool:
         held.payload_hash == line.get("payload_hash")
         and held.action_type == (line.get("action_type") or None)
         and held.actor_authority == line.get("actor_authority")
+        and ("agent_id" not in line or held.agent_system_id == line["agent_id"])
         and (not line.get("timestamp") or held.timestamp == str(line["timestamp"]))
     )
 

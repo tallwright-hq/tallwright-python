@@ -33,7 +33,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from .ids import Session, current_session
+from .ids import Session, current_agent, current_session
 
 LOG = logging.getLogger("tallwright_cloud")
 
@@ -55,6 +55,8 @@ class _Record:
     actor_authority: str | None = None
     #: The session the work was in where it was handed over (``tallwright_cloud.session``), named on the SDK's thread.
     session: Session | None = None
+    #: The agent that was at work there (``tallwright_cloud.customer``), named on the SDK's thread.
+    agent: str | None = None
 
 
 @dataclass(eq=False)
@@ -73,7 +75,7 @@ class Handoff:
 
     def put(self, what: str, client: Bound, build: Callable[[], list[tuple[Any, str | None]]], actor_authority: str | None = None) -> None:
         """Queue one handing-over: ``build`` and ``client`` are called on the SDK's thread, in order. Never waits."""
-        record = _Record(what, client, build, actor_authority, current_session.get())
+        record = _Record(what, client, build, actor_authority, current_session.get(), current_agent.get())
         if self.inline:
             _make(record)
             return
@@ -139,7 +141,7 @@ class Handoff:
 
 
 def _make(record: _Record) -> None:
-    started = current_session.set(record.session)
+    started, acting = current_session.set(record.session), current_agent.set(record.agent)
     try:
         client = record.client()
         for content, action_type in record.build():
@@ -153,6 +155,7 @@ def _make(record: _Record) -> None:
         LOG.warning("%s was not recorded: %s (best effort)", record.what, type(failed).__name__)
     finally:
         current_session.reset(started)
+        current_agent.reset(acting)
 
 
 _waited_for: list[Handoff] = []

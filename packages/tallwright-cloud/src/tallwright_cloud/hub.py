@@ -47,7 +47,7 @@ from typing import Any
 from . import auto, envfile, handoff, local, store
 from .client import Capture, Problem, Tallwright
 from .errors import EvidenceError, TallwrightOff
-from .ids import Session, checked_ref, current_session
+from .ids import Session, agent_named, checked_ref, current_agent, current_session
 from .onekey import NAME_LIMIT, Customers, display_name, is_record_key
 from .sender import Flushed
 from .store import EvidenceStore
@@ -282,8 +282,11 @@ def _named(ref: str, name: str | None) -> str:
 
 
 @contextmanager
-def customer(ref: str, name: str | None = None) -> Iterator[str]:
+def customer(ref: str, name: str | None = None, *, agent: str | int | None = None) -> Iterator[str]:
     """Everything recorded inside this block is recorded for ``ref``, your own id for the end customer.
+
+    ``agent`` is your own id for the agent that is at work, when the customer has more than one: every entry says it,
+    and the backoffice shows and filters by it. Without it, no agent is named.
 
     ``name`` is what your screens call the customer: the backoffice names the customer's Environment by it when
     its first record makes it. A name given later changes nothing that was made; ``ref`` stays the key, and the
@@ -292,11 +295,27 @@ def customer(ref: str, name: str | None = None) -> Iterator[str]:
     if _off is not None:
         yield ref
         return
-    token = _customer.set(_named(ref, name))
+    token, acting = _customer.set(_named(ref, name)), current_agent.set(agent_named(agent))
     try:
         yield ref
     finally:
         _customer.reset(token)
+        current_agent.reset(acting)
+
+
+@contextmanager
+def agent(agent_id: str | int | None) -> Iterator[None]:
+    """Everything recorded inside this block was done by ``agent_id``, your own id for the agent.
+
+    For agents that hand over to each other within one conversation, and for an account with one customer; otherwise
+    ``customer(ref, agent=...)`` says both in one line. Inside a ``customer`` block, not around it: a customer starts
+    with the agent it names. While Tallwright is off, it does nothing.
+    """
+    token = current_agent.set(None if _off is not None else agent_named(agent_id))
+    try:
+        yield
+    finally:
+        current_agent.reset(token)
 
 
 @contextmanager
@@ -320,11 +339,19 @@ def session() -> Iterator[str]:
         current_session.reset(token)
 
 
-def set_customer(ref: str | None, name: str | None = None) -> None:
+def set_customer(ref: str | None, name: str | None = None, *, agent: str | int | None = None) -> None:
     """For the rest of this context (this request, this task), records are for ``ref``; ``None`` for the default.
-    ``name`` as in :func:`customer`. While Tallwright is off, it does nothing."""
+    ``name`` and ``agent`` as in :func:`customer`. While Tallwright is off, it does nothing."""
     if _off is None:
         _customer.set(None if ref is None else _named(ref, name))
+        current_agent.set(agent_named(agent))
+
+
+def set_agent(agent_id: str | int | None) -> None:
+    """For the rest of this context, what is recorded was done by ``agent_id``; ``None`` names no agent. As in
+    :func:`agent`, for where a block is awkward."""
+    if _off is None:
+        current_agent.set(agent_named(agent_id))
 
 
 def _client_of(ref: str | None) -> Tallwright:
