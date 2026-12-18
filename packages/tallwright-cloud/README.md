@@ -8,6 +8,15 @@ a salt or a hash of your own beside it, because a second implementation of the e
 court would then be asked to trust. What the package promises, and the test that holds each promise,
 is in [its specification](https://docs.tallwright.com/python/guarantees).
 
+Without an account, on your own computer ([Local Mode](#local-mode)):
+
+```bash
+pip install "tallwright-cloud[local]"
+tallwright-cloud local
+```
+
+With an account, for proofs that somebody else can check:
+
 ```bash
 pip install tallwright-cloud
 tallwright-cloud setup
@@ -255,7 +264,7 @@ reaches the door. The first record of a customer whose Environment the door does
 or the host's bare 404 for an account whose book is not there yet) makes it: the client asks the backoffice (`POST /v1/customers`, with the recording key) for that customer's
 Environment, which the backoffice makes with every check a new Environment meets, or opens to the key
 when there is one already, and the record is sent again, the same bytes. A refusal the backoffice
-states, such as your company's details before a fourth Environment, or an Environment of that customer
+states, such as a plan that has no room for another Environment, or an Environment of that customer
 you closed, is read as a 401 with its sentence: `capture` raises `Unauthorized`, and in the background
 it is reported and the records stay pending. An answer that decides nothing leaves the record pending. Outside any block, records are for the customer `default`; `tallwright.set_customer(id, name=…)`
 names the customer for the rest of a request or task where a block is awkward, and a thread you start
@@ -377,21 +386,33 @@ policy, checks again, and the answer is 0, `bundle: VALID`. A disclosure with on
 changed answers 1, `bundle: INVALID`. The lines that do all three are in
 [Cloud Proof over HTTP](https://docs.tallwright.com/http#6-your-first-proof-end-to-end).
 
-## Test mode
+## Local Mode
 
-`pip install "tallwright-cloud[dev]"`, then `tallwright-cloud dev`, runs Tallwright on your computer: a
-recording door on `127.0.0.1:8462`, one log per customer, a test witness that seals within a second, and
-a page that shows what was recorded and checks it with the published verifier. Nothing is sent anywhere,
-and the log, the keys and the evidence stay in `~/.tallwright/test-mode` (`TALLWRIGHT_TEST_HOME`).
-`tallwright-cloud dev --fresh` starts empty and moves what was recorded before aside.
+Record and look on your own computer: free, without an account, and for as long as you like.
 
-An agent records there with `TALLWRIGHT_KEY=local` and the same `tallwright.init()` as live: the same code
-path, from the commitment to the receipt. `tallwright.customer(...)` keeps a log per customer there too.
-Its evidence goes to the test mode's folder unless `TALLWRIGHT_EVIDENCE` names another, so the page can
-show it. A proof downloaded from the page verifies with `evidence-verify`. Because you hold every key, it
-proves nothing to anyone else. If test mode is not running, `init()` says so in the log and
-Tallwright stays off, as it does without a key. Going live changes only the key: `tallwright-cloud setup` replaces `local`
-with your recording key.
+```bash
+pip install "tallwright-cloud[local]"
+tallwright-cloud local
+```
+
+This opens a page with what your agents did, by conversation, with a search and filters. Whenever you open it,
+it checks every entry and names the ones that were changed after they were recorded. `tallwright-cloud local stop`
+ends it, and `tallwright-cloud local --fresh` starts empty and moves what was recorded before aside.
+
+**Your agent** records there with `TALLWRIGHT_KEY=local` and the same `tallwright.init()` as live: the same code
+path, from the commitment to the receipt. If Local Mode is not running, `init()` starts it in the background, so
+after a restart of the computer there is nothing to start by hand. If it cannot be started, `init()` says why in
+the log and Tallwright stays off, as it does without a key. `tallwright.customer(...)` keeps a log per customer
+there too.
+
+**Where it is kept.** The log, the keys and the evidence stay in `~/.tallwright/local` (`TALLWRIGHT_LOCAL_HOME`),
+and nothing is sent anywhere. The door listens on `127.0.0.1:8462` (`--port`, with `TALLWRIGHT_INGEST` for the
+agent) and answers this computer only. Content that `TALLWRIGHT_EVIDENCE` keeps in another folder is not shown.
+
+**What it shows, and to whom.** It shows you when an entry was changed. To anyone else it proves nothing, because
+every key is on your computer, and whoever holds the keys could write the log anew. A proof downloaded from the
+page verifies with `evidence-verify` all the same, so you can see how a live one is checked. Going live changes
+only the key: `tallwright-cloud setup` replaces `local` with your recording key.
 
 ## The command line
 
@@ -403,8 +424,9 @@ tallwright-cloud resend [ID …]          send pending records again, byte for b
 tallwright-cloud gaps                   numbers missing from a session's sequence
 tallwright-cloud export ID DIR          copy one record's evidence into a folder, for the verifier
 tallwright-run COMMAND [ARGUMENT …]     run a program with init() called at the start of every Python it starts
-tallwright-cloud dev [--fresh]          test mode on this computer: a log, a test witness and a page
-tallwright-cloud example                a short agent with real model calls, recorded in test mode
+tallwright-cloud local [stop]           Local Mode on this computer, in the background, and its page
+tallwright-cloud dev                    Local Mode in this terminal, each entry printed as it is recorded
+tallwright-cloud example                a short agent with real model calls, recorded in Local Mode
 ```
 
 `tallwright-cloud setup` shows a code and opens the backoffice, where an Owner or Admin checks the code

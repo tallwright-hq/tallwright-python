@@ -237,7 +237,7 @@
       "version": "0.1.4"
     },
     {
-      "bom-ref": "tallwright-cloud==1.0.0rc14",
+      "bom-ref": "tallwright-cloud==1.0.0rc15",
       "description": "Tallwright - Cloud Proof from Python: the content stays with you, a salted address is recorded",
       "externalReferences": [
         {
@@ -270,9 +270,9 @@
         }
       ],
       "name": "tallwright-cloud",
-      "purl": "pkg:pypi/tallwright-cloud@1.0.0rc14",
+      "purl": "pkg:pypi/tallwright-cloud@1.0.0rc15",
       "type": "library",
-      "version": "1.0.0rc14"
+      "version": "1.0.0rc15"
     },
     {
       "bom-ref": "tallwright-core==0.1.2",
@@ -423,7 +423,7 @@
     {
       "dependsOn": [
         "opentelemetry-sdk==1.45.2",
-        "tallwright-cloud==1.0.0rc14",
+        "tallwright-cloud==1.0.0rc15",
         "tallwright-core==0.1.2"
       ],
       "ref": "root-component"
@@ -433,7 +433,7 @@
         "root-component",
         "tallwright-core==0.1.2"
       ],
-      "ref": "tallwright-cloud==1.0.0rc14"
+      "ref": "tallwright-cloud==1.0.0rc15"
     },
     {
       "dependsOn": [

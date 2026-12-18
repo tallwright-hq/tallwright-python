@@ -5,7 +5,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Tallwright · Test mode</title>
+<title>Tallwright · Local Mode</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 :root{
@@ -20,7 +20,7 @@ a{color:var(--ink)}
 .top{height:52px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 24px;background:var(--paper);position:sticky;top:0;z-index:2}
 .brand{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:15px;letter-spacing:-.02em}
 .topr{display:flex;align-items:center;gap:10px}
-.wrap{max-width:780px;margin:0 auto;padding:28px 24px 64px;display:grid;gap:18px}
+.wrap{max-width:820px;margin:0 auto;padding:28px 24px 64px;display:grid;gap:18px}
 .stack{display:grid;gap:16px}
 .head{display:grid;gap:6px}
 .h1{margin:0;font-weight:600;font-size:24px;line-height:30px;letter-spacing:-.02em}
@@ -105,15 +105,42 @@ details.more[open]{padding-bottom:16px}
 .act-h{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--surface)}
 .act-b{padding:10px 12px;font-size:14px}
 .act .entry{border:0;border-radius:0;background:var(--paper)}
-.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.tile{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 14px;display:grid;gap:4px}
-.tile b{font-weight:600;font-size:22px;line-height:28px;letter-spacing:-.02em}
 .err{color:var(--bad);font-size:13px}
 .toast{position:fixed;right:14px;bottom:14px;background:var(--ink);color:#fff;border-radius:8px;padding:8px 12px;font-size:12.5px;z-index:5}
 .wrap>*,.stack>*{min-width:0}
 #rec-folder,#h-folder{word-break:break-all}
+.find{display:flex;gap:8px;flex-wrap:wrap}
+.find input,.find select{height:34px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);color:var(--ink);font:400 13.5px var(--sans);padding:0 10px}
+.find input{flex:1 1 220px;min-width:0}.find select{max-width:180px}
+.find :focus-visible,.btn:focus-visible,.talk:focus-visible,.tlink:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.state{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:14px;align-items:center;padding:14px 16px;border-radius:8px;background:var(--sunken)}
+.state .ic{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-size:18px;font-weight:700;color:#fff;background:var(--ink-subtle)}
+.state b{display:block;font-size:15px;line-height:20px}.state span{font-size:13px;line-height:18px;color:var(--ink-muted)}
+.state.v-good{background:var(--good-soft)}.state.v-bad{background:var(--bad-soft)}
+.state.v-good .ic{background:var(--good)}.state.v-bad .ic{background:var(--bad)}
+.day{padding:8px 14px;font-size:12px;font-weight:600;color:var(--ink-muted);background:var(--paper);border-bottom:1px solid var(--line)}
+.talk{display:grid;grid-template-columns:64px minmax(0,1fr) 16px;gap:12px;width:100%;text-align:left;appearance:none;border:0;border-bottom:1px solid var(--line);background:var(--surface);padding:11px 14px;font:inherit;color:inherit;cursor:pointer}
+.talk:hover{background:var(--paper)}.talk[aria-expanded=true]{border-bottom:0;background:var(--surface)}
+.talk[data-bad]{box-shadow:inset 3px 0 0 var(--bad)}
+.talk .t,.st .t{font-family:var(--mono);font-size:12px;line-height:19px;color:var(--ink-subtle)}
+.talk .w{font-size:13.5px;line-height:19px;font-weight:500;overflow-wrap:anywhere}
+.talk .chip,.st .chip{margin-left:8px}
+.meta{display:block;font-size:12.5px;line-height:18px;color:var(--ink-subtle);margin-top:1px}
+.talk .ar{height:19px;width:16px;text-align:center;line-height:19px;color:var(--ink-subtle);transition:transform .15s}.talk[aria-expanded=true] .ar{transform:rotate(90deg)}
+.steps-in{border-bottom:1px solid var(--line);padding:0 14px 12px 90px;background:var(--surface)}
+.st{display:grid;grid-template-columns:66px minmax(0,1fr);gap:12px;width:100%;text-align:left;appearance:none;border:0;border-left:2px solid var(--line);background:transparent;padding:8px 10px 8px 14px;font:inherit;color:inherit;cursor:pointer}
+.st:hover{background:var(--paper)}.st[aria-expanded=true]{border-left-color:var(--ink)}.st[data-bad]{border-left-color:var(--bad)}.st:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.st .w{font-size:12.5px;line-height:18px;font-weight:500;color:var(--ink-muted)}
+.st .q{display:block;font-size:13.5px;line-height:20px;overflow-wrap:anywhere}
+.in{padding:4px 10px 12px 92px;border-left:2px solid var(--ink);display:grid;gap:10px}
+.says{margin:0;max-height:340px;overflow:auto;background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:10px 12px;font-family:var(--mono);font-size:12.5px;line-height:19px;white-space:pre-wrap;overflow-wrap:anywhere}
+.facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;font-size:12.5px;margin:0}
+.facts dt{color:var(--ink-subtle)}.facts dd{margin:0;font-family:var(--mono);font-size:12px;overflow-wrap:anywhere}
+.older{display:flex;justify-content:center;padding:10px}.none{padding:28px 14px;text-align:center;color:var(--ink-muted);font-size:13.5px}
+.end{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--ink-subtle)}
 [hidden]{display:none!important}
-@media (max-width:640px){.two,.files,.tiles{grid-template-columns:1fr}}
+@media (max-width:640px){.two,.files{grid-template-columns:1fr}.state{grid-template-columns:36px minmax(0,1fr)}.state .btn{grid-column:2;justify-self:start}.steps-in,.in{padding-left:14px}.find select{flex:1 1 30%;max-width:none}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
@@ -123,13 +150,13 @@ details.more[open]{padding-bottom:16px}
     Tallwright
   </span>
   <div class="topr">
-    <span class="chip chip-warn"><span class="dot"></span>Test mode · on this computer</span>
+    <span class="chip chip-wait">Local Mode</span>
     <button class="btn btn-secondary btn-sm" data-go="live">Go live</button>
   </div>
 </header>
 
 <main class="wrap">
-  <p class="stopped" id="stopped" hidden>Test mode is not running. Start it again in your terminal: <span class="mono">tallwright-cloud dev</span>. Your entries are kept.</p>
+  <p class="stopped" id="stopped" hidden>Local Mode is stopped. It starts again with your agent, or with <span class="mono">tallwright-cloud local</span> in a terminal. Your entries are kept.</p>
   <div class="steps" id="steps">
     <div class="step"><span class="mk"></span>Record an action</div>
     <div class="step"><span class="mk"></span>Check the proof</div>
@@ -292,7 +319,7 @@ tallwright.init()<button class="cp" data-copy="import tallwright_cloud as tallwr
       <div class="card card-ink" id="sim-end" hidden>
         <div class="h2">That was the whole tour. Next: your own agent.</div>
         <p class="p">If someone else builds it, send them the steps. It takes two lines in its code.</p>
-        <div class="row"><button class="btn btn-primary" data-copy="Please try our AI agent with Tallwright on your computer. No account needed:&#10;&#10;1. pip install &quot;tallwright-cloud[dev]&quot;&#10;2. tallwright-cloud dev   (opens a page in your browser; leave it running)&#10;3. In the agent's folder, add to .env: TALLWRIGHT_KEY=local&#10;4. At the start of the agent: import tallwright_cloud as tallwright; tallwright.init()&#10;5. Run the agent as always. What it does shows up on the page, sealed.&#10;&#10;https://docs.tallwright.com/quickstart">Copy the steps for your developer</button><button class="btn btn-secondary" data-go="agent">Connect it myself</button><button class="btn btn-quiet" data-go="home">Done for now</button></div>
+        <div class="row"><button class="btn btn-primary" data-copy="Please try our AI agent with Tallwright on your computer. No account needed:&#10;&#10;1. pip install &quot;tallwright-cloud[local]&quot;&#10;2. tallwright-cloud local   (opens a page in your browser and keeps running in the background)&#10;3. In the agent's folder, add to .env: TALLWRIGHT_KEY=local&#10;4. At the start of the agent: import tallwright_cloud as tallwright; tallwright.init()&#10;5. Run the agent as always. What it does shows up on the page, sealed.&#10;&#10;https://docs.tallwright.com/quickstart">Copy the steps for your developer</button><button class="btn btn-secondary" data-go="agent">Connect it myself</button><button class="btn btn-quiet" data-go="home">Done for now</button></div>
       </div>
     </div>
   </section>
@@ -313,33 +340,38 @@ tallwright.init()<button class="cp" data-copy="import tallwright_cloud as tallwr
       <div class="card card-ink">
         <div class="h2">Next: go live</div>
         <p class="p">The same code with a real key. Your entries are then sealed by Tallwright's witness, and the proofs count for your customers.</p>
-        <div class="row"><button class="btn btn-primary" data-go="live">Go live</button><span class="small">Test mode stays here for development and your tests.</span></div>
+        <div class="row"><button class="btn btn-primary" data-go="live">Go live</button><span class="small">Local Mode stays yours either way.</span></div>
       </div>
-      <p class="small">Next time you run <span class="mono">tallwright-cloud dev</span>, this page opens straight to your agent's entries.</p>
+      <div class="row"><button class="btn btn-quiet" data-go="home">See what your agent did →</button></div>
     </div>
   </section>
 
   <section id="s-home" hidden>
     <div class="stack">
       <div class="row" style="justify-content:space-between;align-items:flex-start">
-        <div class="head"><h1 class="h1" id="h-title">Your agent, on this computer</h1><p class="p" id="h-say">What your agent records in test mode, as it happens.</p></div>
-        <span class="chip chip-good" style="margin-top:6px"><span class="dot"></span>Listening</span>
+        <div class="head"><h1 class="h1" id="h-title">What your agents did</h1><p class="p" id="h-say"></p></div>
+        <span class="chip chip-good" id="h-on" style="margin-top:6px"><span class="dot"></span>Recording</span>
       </div>
-      <div class="tiles">
-        <div class="tile"><span class="label">Entries</span><b id="h-count">0</b><span class="small" id="h-count-sub"></span></div>
-        <div class="tile"><span class="label">Sealed</span><b id="h-sealed">0</b><span class="small">by the test witness</span></div>
-        <div class="tile"><span class="label">Last entry</span><b id="h-last">–</b><span class="small" id="h-last-day"></span></div>
+      <div class="state" id="h-check" role="status"><div class="ic"></div><div><b></b><span></span></div><button class="btn btn-secondary btn-sm"></button></div>
+      <div class="find">
+        <input id="f-text" type="search" placeholder="Search in what was recorded" aria-label="Search in what was recorded" spellcheck="false">
+        <select id="f-agent" aria-label="Agent"><option value="">All agents</option></select>
+        <select id="f-customer" aria-label="Customer"><option value="">All customers</option></select>
+        <select id="f-when" aria-label="Period"><option value="">Any time</option><option value="0">Today</option><option value="6">Last 7 days</option><option value="29">Last 30 days</option></select>
       </div>
-      <div class="box">
-        <table class="tb"><thead><tr><th style="width:96px">When</th><th>What happened</th><th style="width:96px">Status</th><th style="width:70px"></th></tr></thead><tbody id="home-rows"></tbody></table>
-        <div class="box-f">Saved in <span class="mono" style="color:var(--ink)" id="h-folder"></span></div>
+      <div class="box" id="h-list"></div>
+      <div class="card" id="h-connect"><div class="h2">Only samples so far.</div><p class="p">Connect your agent, and what it does shows up here.</p><div><button class="btn btn-primary" data-go="agent">Connect your agent →</button></div></div>
+      <div class="card" id="h-live">
+        <div class="h2">This log convinces you. Somebody else needs a witness.</div>
+        <p class="p">Local Mode shows you when an entry was changed. To a customer or an auditor it proves nothing, because every key is on this computer. Go live, and Tallwright's witness seals each entry. Your code stays the same.</p>
+        <div class="row"><button class="btn btn-secondary" data-go="live">Go live</button><span class="small">Free for your first three customers. Local Mode stays yours either way.</span></div>
       </div>
-      <div class="row">
-        <button class="btn btn-quiet" data-go="welcome">Show the guide again</button>
+      <div class="end">
+        <span>Saved in <span class="mono" style="color:var(--ink)" id="h-folder"></span><span id="h-size"></span></span>
+        <button class="btn btn-secondary btn-sm" id="h-open">Show in folder</button>
         <span style="flex:1"></span>
-        <span class="small" id="h-ready">Ready for real proofs?</span>
-        <button class="btn btn-secondary btn-sm" id="h-live" data-go="live">Go live</button>
-        <button class="btn btn-primary" id="h-connect" data-go="agent" hidden>Connect your agent →</button>
+        <button class="btn btn-quiet btn-sm" data-go="welcome">Show the guide</button>
+        <button class="btn btn-quiet btn-sm" id="h-stop">Stop Local Mode</button>
       </div>
     </div>
   </section>
@@ -353,11 +385,11 @@ tallwright.init()<button class="cp" data-copy="import tallwright_cloud as tallwr
           <pre class="code">tallwright-cloud setup<button class="cp" data-copy="tallwright-cloud setup">Copy</button></pre>
           <p class="small">Signs you in and replaces <span class="mono">TALLWRIGHT_KEY=local</span> with your real key.</p></div></li>
       </ol>
-      <div><button class="btn btn-quiet" id="back">← Back to test mode</button></div>
+      <div><button class="btn btn-quiet" id="back">← Back to Local Mode</button></div>
     </div>
   </section>
 
-  <div class="foot"><p class="small">Test mode: you hold every key on this computer, so these proofs show how Tallwright works but prove nothing to anyone else. Going live is what makes them count.</p></div>
+  <div class="foot" id="foot"><p class="small">Local Mode shows you when an entry was changed. To anyone else it proves nothing, because every key is on this computer. Going live is what makes proofs count.</p></div>
 </main>
 <div class="toast" id="toast" hidden></div>
 
@@ -373,7 +405,7 @@ let view = "welcome", before = "welcome", current = null, state = null, agentsBe
 async function api(path, body) {
   const asked = body === undefined ? await fetch(path) : await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const answer = await asked.json().catch(() => ({}));
-  if (!asked.ok) throw new Error(answer.error || `the test mode answered ${asked.status}`);
+  if (!asked.ok) throw new Error(answer.error || `Local Mode answered ${asked.status}`);
   return answer;
 }
 // Times as the reader's own clock shows them, UTC on hover, as in the backoffice.
@@ -389,12 +421,13 @@ function go(next) {
   if (next !== "live") before = view;
   view = next;
   for (const v of VIEWS) show("s-" + v, v === next);
-  show("steps", next !== "home");
+  show("steps", next !== "home"); show("foot", next !== "home");
   const at = STEP[next];
   [...document.querySelectorAll("#steps .step")].forEach((el, i) => {
     el.className = "step" + (i < at || at === 3 ? " step-done" : i === at ? " step-now" : "");
   });
   if (next === "check") startCheck();
+  if (next === "home") api("/api/check", {}).then(poll).catch(() => {});
   if (next === "agent") agentsBefore = state ? state.from_agents : 0;
   window.scrollTo(0, 0);
   render();
@@ -449,7 +482,7 @@ function render() {
     }
     if (entry.sealed) {
       $("rec-h").textContent = "Sealed.";
-      $("rec-p").textContent = `From now on, any change to this entry shows. Sealed at ${clock(entry.sealed_at)} by the test witness on this computer.`;
+      $("rec-p").textContent = `From now on, any change to this entry shows. Sealed at ${clock(entry.sealed_at)} on this computer.`;
       document.querySelector("#steps .step").className = "step step-done";
       show("rec-next");
     }
@@ -468,27 +501,213 @@ function render() {
   if (view === "done") {
     rows("done-rows", state.entries.filter((e) => !e.sample).slice(0, 8));
   }
-  if (view === "home") {
-    $("h-count").textContent = state.count;
-    $("h-count-sub").textContent = "on this computer";
-    // Samples alone are not an agent: the guide's last step is what comes next, not going live.
-    const connected = state.from_agents > 0;
-    $("h-title").textContent = connected ? "Your agent, on this computer" : "No agent connected yet.";
-    $("h-say").textContent = connected ? "What your agent records in test mode, as it happens." : "Only sample entries so far. Connect your agent, and what it does shows up here.";
-    show("h-ready", connected); show("h-live", connected); show("h-connect", !connected);
-    $("h-sealed").textContent = state.sealed === state.count ? (state.count ? "All" : "0") : `${state.sealed} of ${state.count}`;
-    const last = state.entries[0];
-    $("h-last").textContent = last ? clock(last.timestamp) : "–";
-    $("h-last-day").textContent = !last ? "" : today(last.timestamp) ? "today" : day(last.timestamp);
-    $("h-folder").textContent = state.evidence;
-    rows("home-rows", state.entries.slice(0, 50));
+  if (view === "home") home();
+}
+
+// --- every day: what was recorded, by conversation ---
+const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const many = (n, one, more) => `${n.toLocaleString("en-US")} ${n === 1 ? one : more}`;
+const dayOf = (stamp) => {
+  const d = at(stamp), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
+  return days === 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString("en-GB", { day: "numeric", month: "long", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+};
+// The day within a sentence: "today", "yesterday", "on 3 December".
+const on = (stamp) => { const d = dayOf(stamp); return d === "Today" || d === "Yesterday" ? d.toLowerCase() : `on ${d}`; };
+const list = { asked: "", shown: 30, deep: 1, talks: [], count: 0, open: null, steps: null, step: null, entry: null, busy: false };
+// The open conversation's steps, as far as they were asked for, or as far as the step named.
+async function readSteps(to) {
+  let held = null;
+  while (list.open) {
+    const got = await ask("/api/conversation", { ...list.open, skip: held ? held.entries.length : 0 }).catch(() => null);
+    if (!got) break;
+    held = { ...got, entries: held ? held.entries.concat(got.entries) : got.entries };
+    const far = to ? held.entries.some((e) => e.record_id === to) : held.entries.length >= list.deep;
+    if (far || !got.entries.length || held.entries.length >= held.steps) break;
   }
+  if (held) list.deep = Math.max(list.deep, held.entries.length);
+  return held;
+}
+const same = (a, b) => a && b && a.customer === b.customer && a.id === b.id;
+
+function filters() {
+  const days = $("f-when").value, from = new Date(); from.setHours(0, 0, 0, 0); from.setDate(from.getDate() - Number(days || 0));
+  return { q: $("f-text").value.trim(), agent: $("f-agent").value, customer: $("f-customer").value, since: days === "" ? "" : from.toISOString() };
+}
+const ask = (path, query) => api(`${path}?${new URLSearchParams(query)}`);
+
+// Asked again only when the filters or what is recorded changed: the state's revision counts both the same way.
+async function refresh(force) {
+  const wanted = JSON.stringify([filters(), list.shown, state.revision, state.loading]);
+  if (list.busy || (!force && wanted === list.asked)) return;
+  list.busy = true;
+  try {
+    let talks = [], count = 0;
+    do {
+      const got = await ask("/api/conversations", { ...filters(), skip: talks.length });
+      talks = talks.concat(got.conversations); count = got.count;
+      if (!got.conversations.length) break;
+    } while (talks.length < Math.min(list.shown, count));
+    Object.assign(list, { talks, count, asked: wanted });
+    if (list.open) list.steps = await readSteps();
+    draw();
+  } finally { list.busy = false; }
+}
+
+function draw() {
+  const box = $("h-list"), held = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.key : null;
+  box.textContent = "";
+  let day = null;
+  for (const talk of list.talks) {
+    const its = dayOf(talk.last);
+    if (its !== day) { day = its; box.append(make("div", "day", its)); }
+    box.append(talkRow(talk));
+    if (same(list.open, talk) && list.steps) box.append(stepsOf(list.steps));
+  }
+  if (!list.talks.length) box.append(make("div", "none", state.loading ? "Reading what was recorded…" : state.count ? "Nothing recorded matches that." : "Nothing recorded yet."));
+  if (list.talks.length < list.count) {
+    const more = make("div", "older"), b = make("button", "btn btn-quiet btn-sm", "Show older conversations");
+    b.onclick = () => { list.shown += 30; refresh(); };
+    more.append(b); box.append(more);
+  }
+  // Drawn anew while somebody reads it: the keyboard stays where it was.
+  if (held) { const again = [...box.querySelectorAll("[data-key]")].find((e) => e.dataset.key === held); if (again) again.focus({ preventScroll: true }); }
+}
+
+function talkRow(talk) {
+  const b = make("button", "talk"), m = make("span"), w = make("span", "w", talk.title), open = same(list.open, talk);
+  b.dataset.key = `${talk.customer}/${talk.id}`; b.setAttribute("aria-expanded", String(open));
+  if (talk.changed) { b.dataset.bad = ""; w.append(make("span", "chip chip-bad", "Changed")); }
+  if (talk.sample) w.append(make("span", "chip chip-line", talk.sample === "sample" ? "Sample" : "Simulated"));
+  const about = [...talk.agents, ...(state.customers.length > 1 || talk.customer !== "default" ? [talk.customer] : []), many(talk.steps, "step", "steps")];
+  m.append(w, make("span", "meta", about.join(" · ")));
+  const t = make("span", "t", clock(talk.last).slice(0, 5)); t.title = talk.last.slice(0, 19).replace("T", " ") + " UTC";
+  b.append(t, m, make("span", "ar", "›"));
+  b.onclick = async () => {
+    Object.assign(list, { open: open ? null : { customer: talk.customer, id: talk.id }, steps: null, step: null, entry: null, deep: 1 });
+    if (list.open) list.steps = await readSteps();
+    draw();
+  };
+  return b;
+}
+
+function stepsOf(talk) {
+  const box = make("div", "steps-in");
+  for (const entry of talk.entries) {
+    const open = list.step === entry.record_id, b = make("button", "st"), m = make("span"), w = make("span", "w", entry.what);
+    b.dataset.key = entry.record_id; b.setAttribute("aria-expanded", String(open));
+    if (entry.changed) { b.dataset.bad = ""; w.append(make("span", "chip chip-bad", "Changed")); }
+    if (!entry.sealed && !state.unsealed.includes(entry.customer)) w.append(make("span", "chip chip-wait", "Sealing…"));
+    m.append(w, make("span", "q", entry.content ?? "The content is kept elsewhere."));
+    b.append(make("span", "t", clock(entry.timestamp)), m);
+    b.onclick = async () => {
+      list.step = open ? null : entry.record_id; list.entry = null;
+      if (!open) list.entry = await ask("/api/entry", { customer: entry.customer, id: entry.record_id }).catch(() => null);
+      draw();
+    };
+    box.append(b);
+    if (open && list.entry) box.append(inside(list.entry));
+  }
+  if (talk.entries.length < talk.steps) {
+    const more = make("button", "btn btn-quiet btn-sm", `Show more of ${talk.steps.toLocaleString("en-US")} steps`);
+    more.onclick = async () => { list.deep = talk.entries.length + 1; list.steps = await readSteps(); draw(); };
+    box.append(more);
+  }
+  return box;
+}
+
+function inside(entry) {
+  const box = make("div", "in");
+  if (entry.state === "changed") {
+    const p = make("p", "p"), b = make("b", "", "This is not what was recorded."); b.style.color = "var(--bad)";
+    p.append(b, ` It no longer matches the fingerprint taken ${on(entry.timestamp)} at ${clock(entry.timestamp).slice(0, 5)}. What it said before is not kept here; a backup may still have it.`);
+    box.append(p);
+  }
+  if (entry.whole !== null && entry.whole.trim() !== (entry.content || "").trim()) box.append(make("pre", "says", entry.whole + (entry.cut ? "\n…" : "")));
+  const facts = make("dl", "facts"), put = (name, value) => facts.append(make("dt", "", name), make("dd", "", value));
+  put("Recorded", `${dayOf(entry.timestamp)}, ${clock(entry.timestamp)}`);
+  put("Sealed", entry.sealed_at ? `${dayOf(entry.sealed_at)}, ${clock(entry.sealed_at)}` : "not yet");
+  put("Fingerprint", entry.fingerprint);
+  const row = make("div", "row"), button = (kind, text, does) => { const b = make("button", `btn ${kind} btn-sm`, text); b.onclick = does; row.append(b); return b; };
+  if (entry.state === "unchanged" && entry.sealed) {
+    const check = button("btn-secondary", "Check it", async () => {
+      try {
+        const r = await api("/api/verify", { customer: entry.customer, record_id: entry.record_id, change: null });
+        check.replaceWith(make("span", r.ok ? "chip chip-good" : "chip chip-bad", r.ok ? "✓ Unchanged" : "✕ Changed"));
+      } catch (e) { toast(e.message); }
+    });
+  }
+  if (entry.sealed) {
+    const proof = make("a", "btn btn-secondary btn-sm", "Download the proof");
+    proof.href = `/api/proof?${new URLSearchParams({ customer: entry.customer, record_id: entry.record_id })}`; row.append(proof);
+  }
+  if (entry.state !== "elsewhere") button("btn-quiet", "Show in folder", () => api("/api/open", { customer: entry.customer, record_id: entry.record_id }).catch((e) => toast(e.message)));
+  box.append(facts, row);
+  return box;
+}
+
+// The check of every entry: it runs whenever the page is opened, and says what it found in one line.
+function sayCheck() {
+  const c = state.check, el = $("h-check"), b = el.querySelector("button"), lost = c.changed + c.missing + c.unreadable.length;
+  const say = (cls, icon, title, text, button, does) => {
+    el.className = "state" + cls; el.querySelector(".ic").textContent = icon; el.querySelector("b").textContent = title;
+    el.querySelector("div span").textContent = text; b.hidden = !button; b.textContent = button || ""; b.onclick = does || null;
+  };
+  if (!state.count) return (el.hidden = true);
+  el.hidden = false;
+  if (c.running || state.loading || !c.of) return say("", "…", "Checking every entry", c.of ? `${c.done.toLocaleString("en-US")} of ${c.of.toLocaleString("en-US")}` : "", "");
+  const again = () => api("/api/check", {}).then(poll);
+  const when = `Checked ${on(c.at)} at ${clock(c.at).slice(0, 5)}.`;
+  if (!lost) {
+    const rest = c.elsewhere ? ` The content of ${many(c.elsewhere, "entry is", "entries is")} not in this folder, so only ${c.elsewhere === 1 ? "its" : "their"} place in the log was checked.` : " This happens whenever you open the page.";
+    return say(" v-good", "✓", `No changes found in ${many(c.of, "entry", "entries")}.`, when + rest, "Check again", again);
+  }
+  const found = [];
+  if (c.missing) found.push(`${many(c.missing, "entry is", "entries are")} missing from the log.`);
+  if (c.unreadable.length) found.push(`The log of ${c.unreadable.join(", ")} cannot be read to its end.`);
+  if (state.unsealed.length) found.push(`New entries of ${state.unsealed.join(", ")} are recorded but no longer sealed, because the log itself was changed.`);
+  if (!c.changed) return say(" v-bad", "✕", "The log was changed after it was recorded.", found.join(" "), "Check again", again);
+  const f = c.first;
+  const where = f ? `${c.changed > 1 ? "The latest: " : ""}${f.what}, ${on(f.timestamp)} at ${clock(f.timestamp).slice(0, 5)}. ` : "";
+  say(" v-bad", "✕", `${c.changed.toLocaleString("en-US")} of ${many(c.of, "entry", "entries")} ${c.changed === 1 ? "was" : "were"} changed after ${c.changed === 1 ? "it was" : "they were"} recorded.`,
+    where + (found.join(" ") || "No other changes found."), f ? "Show it" : "", async () => {
+      for (const id of ["f-text", "f-agent", "f-customer", "f-when"]) $(id).value = "";
+      Object.assign(list, { open: { customer: f.customer, id: f.conversation }, step: f.record_id, shown: 30, deep: 1, entry: await ask("/api/entry", { customer: f.customer, id: f.record_id }) });
+      await readSteps(f.record_id);
+      await refresh(true);
+      // One far back is not among the latest: ask for more until its conversation is.
+      while (!list.talks.some((t) => same(t, list.open)) && list.talks.length < list.count) { list.shown += 300; await refresh(true); }
+      const bad = $("h-list").querySelector(".st[data-bad]"); if (bad) bad.scrollIntoView({ block: "center", behavior: "smooth" });
+    });
+}
+
+function choices(id, values) {
+  const el = $(id), sig = values.join("\n");
+  if (el.dataset.held === sig) return;
+  const chosen = el.value; el.dataset.held = sig;
+  while (el.options.length > 1) el.remove(1);
+  values.forEach((v) => el.add(new Option(v, v)));
+  el.value = values.includes(chosen) ? chosen : "";
+  el.hidden = !values.length;
+}
+
+function home() {
+  const connected = state.from_agents > 0;
+  $("h-say").textContent = state.since ? `Recorded on this computer since ${on(state.since).replace("on ", "")}.` : "Nothing recorded yet.";
+  show("h-connect", !connected); show("h-live", connected);
+  choices("f-agent", state.agents); choices("f-customer", state.customers.length > 1 ? state.customers : []);
+  $("h-folder").textContent = state.home;
+  $("h-size").textContent = state.check.size ? ` · ${state.check.size < 1e6 ? "under 1 MB" : Math.round(state.check.size / 1e6).toLocaleString("en-US") + " MB"}` : "";
+  sayCheck(); refresh();
 }
 
 async function poll() {
-  try { state = await api("/api/state"); show("stopped", false); } catch (e) { return show("stopped"); }
+  try { state = await api("/api/state"); show("stopped", false); show("h-on"); } catch (e) { show("h-on", false); return show("stopped"); }
   render();
 }
+for (const id of ["f-agent", "f-customer", "f-when"]) $(id).onchange = () => { list.shown = 30; refresh(); };
+let typing; $("f-text").oninput = () => { clearTimeout(typing); typing = setTimeout(() => { list.shown = 30; refresh(); }, 150); };
+$("h-open").onclick = () => api("/api/open", {}).catch((e) => toast(e.message));
+$("h-stop").onclick = () => api("/api/stop", {}).then(() => setTimeout(poll, 400)).catch((e) => toast(e.message));
 
 $("edit-link").onclick = () => { show("sample-view", false); show("sample-text"); show("edit-link", false); $("sample-text").focus(); };
 $("record-btn").onclick = async () => {
@@ -513,7 +732,7 @@ function verdict(id, report, good) {
   v.querySelector("b").textContent = ok ? "Verification passed. Unchanged since it was sealed." : "Verification failed. Changed after it was sealed.";
   const content = report.checks.find((c) => c.name === "disclosed_payload");
   v.querySelector("span").textContent = ok
-    ? `Sealed at ${clock(report.sealed_at)} by the test witness on this computer.`
+    ? `Sealed at ${clock(report.sealed_at)} on this computer.`
     : (content && !content.passed
         ? `The content no longer matches the fingerprint sealed at ${clock(report.sealed_at)}. Anyone who checks it sees this, without asking you or us.`
         : "The verifier found a check that did not hold: " + report.checks.filter((c) => !c.passed).map((c) => c.name).join(", "));
@@ -581,7 +800,7 @@ for (const b of document.querySelectorAll("[data-copy]")) b.addEventListener("cl
 
 (async () => {
   await poll();
-  go(state && state.count > 0 ? "home" : "welcome");
+  go(state && (state.count > 0 || state.loading) ? "home" : "welcome");
   setInterval(poll, 1000);
 })();
 </script>

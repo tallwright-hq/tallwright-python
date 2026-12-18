@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The test mode's server: a recording door, a witness that seals every second, and the page.
+"""Local Mode's server: a recording door, a witness that seals every second, and the page.
 
 **The door** answers ``POST /v1/records`` as a live one does (``transport.py`` and ``client.py`` read it
 unchanged): ``Authorization: Bearer local.<customer>`` names the customer's log, each line becomes a record,
 and the answer is one ``tallwright-receipt/1`` per line, a 409 for an id held for another event, a 400 for
 a line no record can be made of.
 
-**The page** (``static/page.html``) reads ``/api/*``: what is recorded, a sample action recorded through the
-SDK itself, a verification by the published verifier (of the entry as recorded, or of a copy with one
-character changed), a proof to download, the record's folder opened.
+**The page** (``static/page.html``) reads ``/api/*``: the conversations recorded, searched and filtered
+(``entries.py``), the check of every entry, a verification of one by the published verifier (as recorded, or of
+a copy with one character changed), a proof to download, the record's folder opened, and, for its guide, a sample
+action recorded through the SDK itself.
 
 **This computer only.** It listens on the loopback address, answers only a request that names it in
 ``Host`` (no DNS rebinding), and takes a page's request only from its own origin and as JSON, which a page
@@ -17,7 +18,6 @@ elsewhere cannot send without asking first.
 
 from __future__ import annotations
 
-import base64
 import io
 import json
 import os
@@ -39,15 +39,14 @@ from urllib.parse import parse_qs, urlsplit
 from tallwright_core.hashing import content_address
 from tallwright_verifier.bundle import Disclosure
 
-from .. import local
-from ..ids import checked_ref
-from .ledger import Anchor, Book, Conflict, Ledger, Refused, now
+from .. import __version__, local
+from ..ids import checked_record_id, checked_ref
+from .entries import SIMULATED, Conversation, Entries, Entry, conversation_of, what_happened, words
+from .ledger import Anchor, Book, Conflict, Ledger, Refused, Unreadable, now
 
 SAMPLE_ACTION = "refund.approve"
 SAMPLE_CONTENT = "120 EUR for ticket 8812"
 SAMPLE_CUSTOMER = "default"
-#: How the record ids of the simulated agent's entries begin, so they are never counted as an agent's.
-SIMULATED = "simulated-"
 _ASKED = {"role": "user", "content": "Hi, can you move my appointment to Friday at 10:00?"}
 #: What the simulated agent records, in the shapes the OpenAI client's integration records a real one's.
 SIMULATION: tuple[tuple[dict[str, Any], str | None], ...] = (
@@ -56,6 +55,9 @@ SIMULATION: tuple[tuple[dict[str, Any], str | None], ...] = (
     ({"model": "simulated", "messages": [_ASKED], "reply": [{"content": "Done. See you on Friday at 10:00."}]}, None),
 )
 MAX_BODY = 4 * 1024 * 1024
+#: How many steps of a conversation, and how much of one entry, the page is given at once.
+STEPS = 200
+WHOLE = 20_000
 
 
 def _clock(at: str) -> str:
@@ -66,75 +68,13 @@ def _clock(at: str) -> str:
         return at
 
 
-#: Parts of a message that carry a tool's call or its answer: entries of their own, never what somebody said.
-_TOOL_PARTS = frozenset({"tool_use", "tool_result", "tool_call", "tool_call_response", "function_call", "function_call_output"})
-
-
-def _content(plaintext: bytes | None) -> dict[str, Any]:
-    """The content as the integrations record it, a JSON object; empty for anything else."""
-    try:
-        held = json.loads(plaintext or b"")
-    except ValueError:
-        return {}
-    return held if isinstance(held, dict) else {}
-
-
-def _said(held: Any) -> str:
-    """The words in a message, a part of one, or a list of them, in each shape the integrations record."""
-    if isinstance(held, str):
-        return held
-    if isinstance(held, list):
-        return " ".join(words for words in map(_said, held) if words)
-    if not isinstance(held, dict) or held.get("type") in _TOOL_PARTS:
-        return ""
-    return held["text"] if isinstance(held.get("text"), str) else _said(held.get("content")) or _said(held.get("parts"))
-
-
-def _given(arguments: Any) -> str:
-    """What a tool was called with, in words where each argument is one value: ``customer 4471, to Friday 10:00``."""
-    if not arguments:
-        return "called with nothing"
-    if isinstance(arguments, dict) and not any(isinstance(value, (dict, list)) for value in arguments.values()):
-        return ", ".join(f"{name} {value if isinstance(value, str) else json.dumps(value)}" for name, value in arguments.items())
-    return json.dumps(arguments, ensure_ascii=False)
-
-
-def preview(plaintext: bytes | None, limit: int = 240) -> str | None:
-    """What a record says, in one line: the text; for a model call the last question and its reply; for a tool
-    call what it was called with, or what it returned. None when the content is not on this computer."""
-    if plaintext is None:
-        return None
-    try:
-        text = plaintext.decode("utf-8")
-    except UnicodeDecodeError:
-        return f"{len(plaintext)} bytes"
-    held = _content(plaintext)
-    if isinstance(held.get("tool"), str):
-        if "result" in held or "error" in held:
-            text = json.dumps(held.get("result", held.get("error")), ensure_ascii=False)
-        else:
-            text = _given(held.get("arguments", held.get("args")))
-    elif held:
-        sent = held.get("messages") or held.get("input_messages") or held.get("input")
-        turns = [m for m in sent if isinstance(m, dict) and (m.get("role") or m.get("type")) in ("user", "human")] if isinstance(sent, list) else [sent]
-        asked = next((words for turn in reversed(turns) if (words := _said(turn))), "")
-        answered = _said(held.get("reply") or held.get("output_messages"))
-        text = " → ".join(f"“{words}”" for words in (asked, answered) if words) or text
-    text = " ".join(text.split())
+def _cut(text: str, limit: int = 600) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def what_happened(record_action: str | None, plaintext: bytes | None) -> str:
-    """The kind of entry, as the backoffice names it: a tool call, what a tool returned, an AI step, or context
-    the agent received."""
-    if record_action:
-        return f"Tool call · {record_action}"
-    held = _content(plaintext)
-    if isinstance(held.get("tool"), str):
-        return f"Tool result · {held['tool']}"
-    if "model" in held:
-        return f"AI step · {held['model']}" if isinstance(held["model"], str) else "AI step"
-    return "Context received"
+def _short(says: str | None) -> str:
+    """What an entry says, as long as a line of the terminal."""
+    return _cut(says or "", 80)
 
 
 def modified(plaintext: bytes) -> tuple[str, str, str, str]:
@@ -153,8 +93,8 @@ def modified(plaintext: bytes) -> tuple[str, str, str, str]:
     return text, "", "!", ""
 
 
-class TestMode:
-    """The ledger, the evidence agents keep in test mode, and what the terminal and the page are told."""
+class LocalMode:
+    """The ledger, the evidence agents keep in Local Mode, and what the terminal and the page are told."""
 
     def __init__(self, home: Path, port: int, say: Callable[[str], None] = print) -> None:
         self.home = home
@@ -162,11 +102,16 @@ class TestMode:
         self.url = f"http://127.0.0.1:{port}"
         self.ledger = Ledger(home)
         self.evidence = home / "evidence"
+        self.entries = Entries(self.ledger, self.evidence)
+        #: Ends the server, once there is one (:func:`serve`): what the page's and the command line's "stop" ask for.
+        self.stop: Callable[[], None] = lambda: None
         self._say = say
         self.log: deque[str] = deque(maxlen=200)
         self._samples_file = home / "samples.txt"
         self.samples = set(self._samples_file.read_text(encoding="utf-8").split()) if self._samples_file.exists() else set()
         self._recorder: Any = None
+        #: What :meth:`state` counted, and at which revision: a page asks every second, over every entry.
+        self._counted: tuple[int, int, int, list[str], list[str], str | None] | None = None
         self._lock = threading.Lock()
 
     def said(self, line: str) -> None:
@@ -213,7 +158,7 @@ class TestMode:
     def record(self, key: str, body: bytes) -> tuple[int, dict[str, Any]]:
         customer = local.customer_of(key)
         if customer is None:
-            return 401, {"error": "test mode records under TALLWRIGHT_KEY=local; this key is not one"}
+            return 401, {"error": "Local Mode records under TALLWRIGHT_KEY=local; this key is not one"}
         try:
             book = self.ledger.book(customer)
         except ValueError as refused:
@@ -237,12 +182,13 @@ class TestMode:
             return 409, {"error": str(conflict)}
         except Refused as refused:
             return 400, {"error": str(refused)}
+        except Unreadable as broken:
+            return 503, {"error": str(broken)}
         for receipt in receipts:
-            if receipt["status"] == "recorded":
-                line = next(ln for ln in lines if ln.get("record_id") == receipt["record_id"])
-                plaintext = self.plaintext(customer, receipt["record_id"])
-                what = line.get("action_type") or what_happened(None, plaintext)
-                self.said(f"{_clock(receipt['timestamp'])}  recorded  {self._who(customer)}{what:<22}  {preview(plaintext, 80) or ''}".rstrip())
+            if receipt["status"] == "recorded" and (record := book.held(receipt["record_id"])) is not None:
+                entry = self.entries.add(book, record)
+                what = record.action_type or entry.what
+                self.said(f"{_clock(record.timestamp)}  recorded  {self._who(customer)}{what:<22}  {_short(entry.says)}".rstrip())
         return 200, {"receipts": receipts}
 
     def seal(self) -> list[tuple[Book, Anchor]]:
@@ -254,54 +200,125 @@ class TestMode:
 
     # --- what the page reads -------------------------------------------------------------------
 
-    def disclosure(self, customer: str, record_id: str) -> dict[str, Any] | None:
-        try:
-            held = json.loads((self.evidence / customer / record_id / "disclosure.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        return held if isinstance(held, dict) else None
-
-    def plaintext(self, customer: str, record_id: str) -> bytes | None:
-        held = self.disclosure(customer, record_id)
-        try:
-            return None if held is None else base64.standard_b64decode(str(held["payload_b64"]))
-        except (KeyError, ValueError):
-            return None
+    def _line(self, entry: Entry) -> dict[str, Any]:
+        """One entry as a row of the page."""
+        record = entry.record
+        at = self.ledger.book(entry.customer).sealed_at(record.record_id)
+        return {
+            "customer": entry.customer,
+            "record_id": record.record_id,
+            "timestamp": record.timestamp,
+            "what": entry.what,
+            "agent": entry.agent,
+            "content": entry.says,
+            "fingerprint": record.payload_hash,
+            "sealed": at is not None,
+            "sealed_at": at,
+            "changed": entry.changed,
+            "sample": self._kind(record.record_id),
+            "folder": str(self.evidence / entry.customer / record.record_id),
+        }
 
     def state(self) -> dict[str, Any]:
-        entries: list[dict[str, Any]] = []
-        for book in self.ledger.books():
-            for record, anchor in book.records():
-                plaintext = self.plaintext(book.customer, record.record_id)
-                entries.append(
-                    {
-                        "customer": book.customer,
-                        "record_id": record.record_id,
-                        "timestamp": record.timestamp,
-                        "what": what_happened(record.action_type, plaintext),
-                        "content": preview(plaintext),
-                        "fingerprint": record.payload_hash,
-                        "sealed": anchor is not None,
-                        "sealed_at": None if anchor is None else anchor.token.gen_time,
-                        "sample": self._kind(record.record_id),
-                        "folder": str(self.evidence / book.customer / record.record_id),
-                    }
-                )
-        entries.sort(key=lambda entry: entry["timestamp"], reverse=True)
+        """What the page asks for every second: counts, the check, what there is to filter by, the newest entries."""
+        checked, revision = self.entries.checked, self.entries.revision
+        if self._counted is None or self._counted[0] != revision:
+            entries = self.entries.all()
+            agents = sum(self._kind(entry.record.record_id) is None for entry in entries)
+            self._counted = (revision, len(entries), agents, *self.entries.facets())
+        _, count, agents, names, customers, since = self._counted
         return {
-            "entries": entries[:200],
-            "count": len(entries),
-            "sealed": sum(1 for entry in entries if entry["sealed"]),
-            "from_agents": sum(1 for entry in entries if not entry["sample"]),
+            "version": __version__,
+            "revision": revision,
+            "loading": self.entries.loading,
+            "entries": [self._line(entry) for entry in self.entries.newest(50)],
+            "count": count,
+            "sealed": sum(book.sealed() for book in self.ledger.books()),
+            "from_agents": agents,
+            "since": since,
+            "agents": names,
+            "customers": customers,
+            "unsealed": [book.customer for book in self.ledger.books() if not book.sealing],
+            "check": {
+                "running": checked.running,
+                "done": checked.done,
+                "of": checked.of,
+                "at": checked.at,
+                "changed": len(checked.changed),
+                "first": self._first(checked.changed),
+                "elsewhere": checked.elsewhere,
+                "missing": checked.missing,
+                "unreadable": checked.unreadable,
+                "size": checked.size,
+            },
+            "home": str(self.home),
             "evidence": str(self.evidence),
             "log": list(self.log)[-12:],
         }
+
+    def _first(self, changed: list[tuple[str, str]]) -> dict[str, Any] | None:
+        """The newest entry that is not what was recorded, and where it is."""
+        held = [entry for at in changed if (entry := self.entries.entry(*at)) is not None]
+        if not held:
+            return None
+        newest = max(held, key=lambda entry: entry.record.timestamp)
+        return self._line(newest) | {"conversation": conversation_of(newest.record.record_id)}
+
+    def conversations(self, query: dict[str, str]) -> dict[str, Any]:
+        """A page of conversations, the latest first, as the search and the filters ask for."""
+        skip = int(query["skip"]) if query.get("skip", "").isdecimal() else 0
+        held, count = self.entries.find(
+            text=query.get("q", ""), agent=query.get("agent", ""), customer=query.get("customer", ""), since=query.get("since", ""), skip=skip
+        )
+        return {"conversations": [self._talk(one) for one in held], "count": count, "skip": skip}
+
+    def _talk(self, one: Conversation) -> dict[str, Any]:
+        sealed = self.ledger.book(one.customer).sealed_at(one.entries[-1].record.record_id) is not None
+        return {
+            "customer": one.customer,
+            "id": one.id,
+            "title": one.title(),
+            "agents": sorted({entry.agent for entry in one.entries if entry.agent}),
+            "steps": len(one.entries),
+            "first": one.entries[0].record.timestamp,
+            "last": one.last(),
+            "sealed": sealed,
+            "changed": any(entry.changed for entry in one.entries),
+            "sample": self._kind(one.entries[0].record.record_id),
+        }
+
+    def conversation(self, customer: str, name: str, skip: int = 0) -> dict[str, Any] | None:
+        """The steps of one conversation, :data:`STEPS` at a time. A question is said once: in the title, and where a
+        new one is asked."""
+        held = self.entries.conversation(customer, name)
+        if held is None:
+            return None
+        steps, said = [], next((entry.first for entry in held.entries if entry.first), "")
+        for number, entry in enumerate(held.entries):
+            line = self._line(entry) if skip <= number < skip + STEPS else None
+            if entry.reply and entry.question == said and line is not None:
+                line["content"] = _cut(entry.reply)
+            said = entry.question or said
+            if line is not None:
+                steps.append(line)
+        return self._talk(held) | {"entries": steps, "skip": skip}
+
+    def entry(self, customer: str, record_id: str) -> dict[str, Any] | None:
+        """One entry, whole, checked against its fingerprint as it is opened."""
+        held = self.entries.entry(customer, record_id)
+        if held is None:
+            return None
+        state = self.entries.recheck(held) if not held.changed else "changed"
+        plaintext = self.entries.plaintext(customer, record_id)
+        whole = None if plaintext is None else words(plaintext)
+        return self._line(held) | {"state": state, "whole": None if whole is None else whole[:WHOLE], "cut": whole is not None and len(whole) > WHOLE}
 
     def sample(self, content: str) -> dict[str, Any]:
         """Record ``content`` as a sample action, through the SDK, as an agent would."""
         captured = self._client().capture(content or SAMPLE_CONTENT, action_type=SAMPLE_ACTION)
         with self._lock:
             self.samples.add(captured.record_id)
+            self._counted = None
             with open(self._samples_file, "a", encoding="utf-8") as kept:
                 kept.write(captured.record_id + "\n")
         return {"customer": SAMPLE_CUSTOMER, "record_id": captured.record_id}
@@ -310,13 +327,7 @@ class TestMode:
         """The published verifier's answer for one entry: as recorded, or a copy with one character changed
         (``change`` is ``"auto"``) or with the text given (``{"text": ...}``). The terminal says it too."""
         book = self.ledger.book(customer)
-        held = self.disclosure(customer, record_id)
-        salt = plaintext = None
-        if held is not None:
-            try:
-                salt, plaintext = base64.standard_b64decode(str(held["salt"])), base64.standard_b64decode(str(held["payload_b64"]))
-            except (KeyError, ValueError):
-                salt = plaintext = None
+        salt, plaintext = self.entries.opened(checked_ref(customer), checked_record_id(record_id)) or (None, None)
         used = plaintext
         if plaintext is not None and change == "auto":
             before, _, changed, after = modified(plaintext)
@@ -325,8 +336,9 @@ class TestMode:
             used = change["text"].encode("utf-8")
         report = book.verify(record_id, None if salt is None or used is None else Disclosure(salt, used))
         if report is None:
-            return 409, {"error": "this entry is not sealed yet; the test witness seals within a second or two"}
-        record, anchor = next((r, a) for r, a in book.records() if r.record_id == record_id)
+            return 409, {"error": "this entry is not sealed yet; the local witness seals within a second or two"}
+        record = book.held(record_id)
+        assert record is not None
         what = "a changed copy" if used != plaintext else record.action_type or what_happened(None, plaintext)
         opened = next((c.passed for c in report.checks if c.name == "disclosed_payload"), True)
         found = "passed, unchanged since it was sealed" if report.ok else "failed" if opened else "failed, changed after it was sealed"
@@ -334,14 +346,14 @@ class TestMode:
         return 200, {
             "ok": report.ok,
             "checks": [{"name": c.name, "passed": c.passed, "detail": c.detail} for c in report.checks],
-            "sealed_at": None if anchor is None else anchor.token.gen_time,
+            "sealed_at": book.sealed_at(record_id),
             "fingerprint_sealed": record.payload_hash,
             "fingerprint_now": None if salt is None or used is None else content_address(salt + used),
         }
 
     def change(self, customer: str, record_id: str) -> dict[str, Any]:
         """The entry's content and the change the page offers to make in a copy of it; nothing is checked yet."""
-        plaintext = self.plaintext(checked_ref(customer), record_id)
+        plaintext = self.entries.plaintext(checked_ref(customer), checked_record_id(record_id))
         if plaintext is None:
             return {"original": None, "diff": None}
         return {"original": plaintext.decode("utf-8", errors="replace"), "diff": list(modified(plaintext))}
@@ -356,13 +368,15 @@ class TestMode:
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as packed:
             packed.writestr("evidence.json", bundle.to_json())
             packed.writestr("policy.json", policy.to_json())
-            held = self.disclosure(customer, record_id)
+            held = self.entries.disclosure(customer, record_id)
             if held is not None:
                 packed.writestr("disclosure.json", json.dumps(held, indent=2, sort_keys=True))
             packed.writestr("README.txt", README.format(record_id=record_id))
         return out.getvalue()
 
     def folder(self, customer: str, record_id: str) -> Path | None:
+        if not customer and not record_id:
+            return self.home.resolve() if self.home.is_dir() else None
         where = (self.evidence / checked_ref(customer) / record_id).resolve()
         if self.evidence.resolve() not in where.parents or not where.is_dir():
             return None
@@ -370,10 +384,10 @@ class TestMode:
 
 
 README = """\
-A Tallwright proof, made in test mode for the entry {record_id}.
+A Tallwright proof, made in Local Mode for the entry {record_id}.
 
   evidence.json    the record, its place in the log, the signed checkpoint and the witness's attestation
-  policy.json      what to trust when reading it: here, the test mode's own keys on this computer
+  policy.json      what to trust when reading it: here, Local Mode's own keys on this computer
   disclosure.json  the content and its salt, which open the record's fingerprint
 
 Verify it with the published verifier:
@@ -382,7 +396,7 @@ Verify it with the published verifier:
 
 Change one character of the content in disclosure.json (it is base64 in payload_b64) and run it again.
 
-Test mode: the log, the witness and their keys are on the computer that made this, so this proof shows how
+Local Mode: the log, the witness and their keys are on the computer that made this, so this proof shows how
 Tallwright works and proves nothing to anyone else. A live proof is sealed by Tallwright's witness.
 """
 
@@ -395,8 +409,8 @@ def open_folder(path: Path) -> None:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "tallwright-test-mode"
-    mode: TestMode
+    server_version = "tallwright-local"
+    mode: LocalMode
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - the base class names it
         pass  # the terminal says what was recorded and sealed, not every request the page makes
@@ -404,7 +418,7 @@ class Handler(BaseHTTPRequestHandler):
     def _ours(self) -> bool:
         hosts = {f"127.0.0.1:{self.mode.port}", f"localhost:{self.mode.port}"}
         if self.headers.get("Host") not in hosts:
-            self._send(403, {"error": "test mode answers only requests to this computer"})
+            self._send(403, {"error": "Local Mode answers only requests to this computer"})
             return False
         return True
 
@@ -447,6 +461,13 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, page, "text/html; charset=utf-8", {"Content-Security-Policy": CSP})
         elif parts.path == "/api/state":
             self._send(200, self.mode.state())
+        elif parts.path == "/api/conversations":
+            self._send(200, self.mode.conversations(query))
+        elif parts.path in ("/api/conversation", "/api/entry"):
+            customer, name = query.get("customer", ""), query.get("id", "")
+            skip = int(query["skip"]) if query.get("skip", "").isdecimal() else 0
+            held = self.mode.entry(customer, name) if parts.path == "/api/entry" else self.mode.conversation(customer, name, skip)
+            self._send(404 if held is None else 200, held or {"error": "nothing recorded by that name"})
         elif parts.path == "/api/proof":
             try:
                 made = self.mode.proof(query.get("customer", ""), query.get("record_id", ""))
@@ -489,7 +510,13 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, {"error": "not JSON"})
             return
         try:
-            if path == "/api/simulate":
+            if path == "/api/check":
+                self.mode.entries.check()
+                self._send(200, {"checking": True})
+            elif path == "/api/stop":
+                self._send(200, {"stopping": True})
+                self.mode.stop()
+            elif path == "/api/simulate":
                 self._send(200, self.mode.simulate())
             elif path == "/api/sample":
                 content = asked.get("content")
@@ -519,15 +546,15 @@ CSP = (
 
 
 class _Listening(ThreadingHTTPServer):
-    """One test mode per port. On Windows the standard library's address reuse lets a second server bind a port the
+    """One Local Mode per port. On Windows the standard library's address reuse lets a second server bind a port the
     first still listens on, and requests reach either; without it the second start is refused, as elsewhere."""
 
     allow_reuse_address = sys.platform != "win32"
 
 
 def set_aside(home: Path) -> Path | None:
-    """Move what test mode kept in ``home`` beside it, under a name that says when, and say where; nothing is
-    deleted. None when there is nothing of test mode's there, so no other folder is ever moved."""
+    """Move what Local Mode kept in ``home`` beside it, under a name that says when, and say where; nothing is
+    deleted. None when there is nothing of Local Mode's there, so no other folder is ever moved."""
     if not (home / "keys.json").is_file():
         return None
     to = home.with_name(f"{home.name}-until-{datetime.now():%Y%m%d-%H%M%S}")
@@ -537,10 +564,10 @@ def set_aside(home: Path) -> Path | None:
 
 def bind(
     home: Path, port: int, say: Callable[[str], None] = print, *, fresh: bool = False
-) -> tuple[ThreadingHTTPServer, TestMode]:
-    """The server on the loopback address, ``port`` (0: any free one), and the test mode it answers for. ``fresh``
-    starts it empty, once the port is this one's: never under a test mode that is still running."""
-    handler: type[Handler] = type("TestModeHandler", (Handler,), {})
+) -> tuple[ThreadingHTTPServer, LocalMode]:
+    """The server on the loopback address, ``port`` (0: any free one), and Local Mode it answers for. ``fresh``
+    starts it empty, once the port is this one's: never under a Local Mode that is still running."""
+    handler: type[Handler] = type("LocalModeHandler", (Handler,), {})
     httpd = _Listening(("127.0.0.1", port), handler)
     try:
         if fresh and (kept := set_aside(home)) is not None:
@@ -548,7 +575,7 @@ def bind(
     except OSError:
         httpd.server_close()
         raise
-    mode = TestMode(home, int(httpd.server_address[1]), say)
+    mode = LocalMode(home, int(httpd.server_address[1]), say)
     handler.mode = mode
     return httpd, mode
 
@@ -556,7 +583,7 @@ def bind(
 def serve(
     home: Path, port: int, *, say: Callable[[str], None] = print, ready: Callable[[str], None] | None = None, fresh: bool = False
 ) -> None:
-    """Run the test mode on ``port`` until interrupted: the door, the page, and a witness sealing every second."""
+    """Run Local Mode on ``port`` until interrupted: the door, the page, and a witness sealing every second."""
     httpd, mode = bind(home, port, say, fresh=fresh)
     stop = threading.Event()
 
@@ -567,7 +594,11 @@ def serve(
             except Exception as failed:  # noqa: BLE001 - said, and the next second tries again
                 say(f"sealing failed: {type(failed).__name__}: {failed}")
 
-    threading.Thread(target=sealing, name="tallwright-test-witness", daemon=True).start()
+    threading.Thread(target=sealing, name="tallwright-local-witness", daemon=True).start()
+    # Read beside the open door: an agent that started Local Mode records at once, however much is held already.
+    threading.Thread(target=mode.entries.load, name="tallwright-local-entries", daemon=True).start()
+    # From a thread of its own: `shutdown` waits for the loop that is answering the request that asked for it.
+    mode.stop = lambda: threading.Thread(target=httpd.shutdown, name="tallwright-local-stop", daemon=True).start()
     if ready is not None:
         ready(mode.url)
     try:
@@ -578,4 +609,4 @@ def serve(
         mode.close()
 
 
-__all__ = ["TestMode", "bind", "serve"]
+__all__ = ["LocalMode", "bind", "serve"]

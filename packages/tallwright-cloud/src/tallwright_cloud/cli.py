@@ -7,8 +7,9 @@
     tallwright-cloud resend [ID ...]    send pending records again, byte for byte (all of this key's when none is named)
     tallwright-cloud gaps               numbers missing from a session's sequence
     tallwright-cloud export ID DIR      copy one record's evidence into a folder, for the verifier
-    tallwright-cloud dev                test mode: a log, a witness and a page on this computer (testmode/)
-    tallwright-cloud example            a short agent with real model calls, recorded in test mode
+    tallwright-cloud local [stop]       Local Mode: record and look on this computer, without an account (local.py)
+    tallwright-cloud dev                Local Mode in this terminal, each entry printed as it is recorded
+    tallwright-cloud example            a short agent with real model calls, recorded in Local Mode
 
 The ingest address, the evidence and the key come from ``TALLWRIGHT_INGEST``, ``TALLWRIGHT_EVIDENCE``
 and ``TALLWRIGHT_KEY``, or ``--ingest`` and ``--evidence``. The key is never an argument: an argument is
@@ -34,7 +35,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from . import auto, connect, hub, local, onekey, transport
+from . import __version__, auto, connect, hub, local, onekey, transport
 from .client import Tallwright
 from .errors import TallwrightError
 from .evidence import DISCLOSURE, LINE, RECEIPT, REFUSED, Evidence
@@ -398,29 +399,66 @@ def setup(args: argparse.Namespace) -> int:
     return 0
 
 
-#: The outcome in a line of test mode: the second word of a sealing, the verdict of a check.
+#: The outcome in a line of Local Mode: the second word of a sealing, the verdict of a check.
 OUTCOME = re.compile(r"(?<=^\d\d:\d\d:\d\d  )sealed(?=  )|(?<=  )(?:passed|failed)(?=, \w+ \w+ it was sealed$|$)")
 
 
 def _say_painted(line: str) -> None:
-    """A line of test mode, its outcome in colour where a person reads it (a terminal, unless NO_COLOR is set):
+    """A line of Local Mode, its outcome in colour where a person reads it (a terminal, unless NO_COLOR is set):
     ``sealed`` and ``passed`` green, ``failed`` red."""
     if sys.stdout.isatty() and not os.environ.get("NO_COLOR"):
         line = OUTCOME.sub(lambda found: f"\033[{31 if found[0] == 'failed' else 32}m{found[0]}\033[0m", line, count=1)
     _say(line)
 
 
+def local_mode(args: argparse.Namespace) -> int:
+    """Local Mode, in the background: started unless it runs, and its page opened; or stopped."""
+    url = f"http://127.0.0.1:{args.port}"
+    if args.do == "stop":
+        if not local.running(url):
+            _say("Local Mode is not running.")
+            return 0
+        if not local.stop(url):
+            _say(f"tallwright-cloud local: what answers at {url} is not Local Mode, or it did not stop")
+            return 1
+        _say("Local Mode is stopped. What was recorded stays; it starts again with your agent, or with tallwright-cloud local.")
+        return 0
+    if local.running(url):
+        held = local.ask(url, "/api/state")
+        if held is None or "version" not in held:
+            _say(f"tallwright-cloud local: something else answers at {url}. Start Local Mode on another port with --port")
+            return 1
+        if held["version"] != __version__ or args.fresh:
+            local.stop(url)  # an older one keeps running its own code after an upgrade, and nothing is moved under a running one
+    if args.fresh:
+        from .localmode.server import set_aside
+
+        if (kept := set_aside(local.home())) is not None:
+            _say(f"Starting empty. What was recorded before is kept in {kept}")
+    if why := local.start(url):
+        _say(f"tallwright-cloud local: {why}")
+        return 1
+    _say(f"\n  Local Mode is on · {url}" + ("" if args.no_browser else "  (opening your browser)"))
+    _say("  It keeps running in the background. To stop it: tallwright-cloud local stop")
+    _say(f"  What is recorded stays in {local.home()}. Nothing is sent anywhere.\n")
+    if args.port != local.PORT:
+        _say(f"  Agents record here with TALLWRIGHT_KEY=local and TALLWRIGHT_INGEST={url}\n")
+    if not args.no_browser:
+        webbrowser.open(url)
+    return 0
+
+
 def dev(args: argparse.Namespace) -> int:
-    """Test mode: the door, the test witness and the page, on this computer, until Ctrl+C."""
+    """Local Mode in this terminal, until Ctrl+C: the door, the local witness and the page, each entry printed."""
     try:
-        from .testmode import server
+        from .localmode import server
     except ImportError as missing:
-        _say(f"tallwright-cloud dev needs {missing.name or 'the verifier'}: pip install \"tallwright-cloud[dev]\"")
+        _say(f"tallwright-cloud dev needs {missing.name or 'the verifier'}: pip install \"tallwright-cloud[local]\"")
         return 2
     home = local.home()
 
     def ready(url: str) -> None:
-        _say(f"\n  Tallwright test mode · {url}" + ("" if args.no_browser else "  (opening your browser)"))
+        _say(f"\n  Tallwright Local Mode · {url}" + ("" if args.no_browser else "  (opening your browser)"))
         _say(f"  Log, keys and witness in {home}. Nothing is sent anywhere.")
         if args.port != local.PORT:
             _say(f"  Agents record here with TALLWRIGHT_KEY=local and TALLWRIGHT_INGEST={url}")
@@ -433,17 +471,18 @@ def dev(args: argparse.Namespace) -> int:
             os.system("")  # noqa: S605, S607 - turns on the colours of an older Windows console, and runs nothing
         server.serve(home, args.port, say=_say_painted, ready=ready, fresh=args.fresh)
     except KeyboardInterrupt:
-        _say("\n  Test mode stopped. What was recorded stays; run tallwright-cloud dev to see it again.")
-        return 0
+        pass
     except OSError as failed:
-        _say(f"tallwright-cloud dev: port {args.port} cannot be used ({failed.strerror or failed}). Is test mode "
-             f"already running? Open http://127.0.0.1:{args.port}, or start it on another port with --port")
+        _say(f"tallwright-cloud dev: port {args.port} cannot be used ({failed.strerror or failed}). Is Local Mode "
+             f"already running? Open http://127.0.0.1:{args.port}, end it with tallwright-cloud local stop, or start "
+             "this one on another port with --port")
         return 1
+    _say("\n  Local Mode stopped. What was recorded stays; run tallwright-cloud local to see it again.")
     return 0
 
 
 def example(args: argparse.Namespace) -> int:
-    """A short agent with real model calls, recorded in test mode (``example.py``)."""
+    """A short agent with real model calls, recorded in Local Mode (``example.py``)."""
     from . import example as agent
 
     return agent.run(_say)
@@ -460,12 +499,18 @@ def parser() -> argparse.ArgumentParser:
     connecting.add_argument("--check", action="store_true", help="send one record, so Get started shows a first record")
     connecting.add_argument("--no-browser", action="store_true", help="print the address instead of opening it")
     connecting.add_argument("--timeout", type=float, default=30.0)
-    testing = sub.add_parser("dev", help="test mode: a log, a witness and a page on this computer")
-    testing.set_defaults(run=dev)
-    testing.add_argument("--port", type=int, default=local.PORT)
-    testing.add_argument("--fresh", action="store_true", help="start empty; what was recorded before is moved aside, not deleted")
-    testing.add_argument("--no-browser", action="store_true", help="print the address instead of opening it")
-    sub.add_parser("example", help="a short agent with real model calls, recorded in test mode").set_defaults(run=example)
+    for name, does, help_ in (
+        ("local", local_mode, "Local Mode: record and look on this computer, without an account"),
+        ("dev", dev, "Local Mode in this terminal, each entry printed as it is recorded"),
+    ):
+        here = sub.add_parser(name, help=help_)
+        here.set_defaults(run=does)
+        if name == "local":
+            here.add_argument("do", nargs="?", choices=["stop"], help="stop it; what was recorded stays")
+        here.add_argument("--port", type=int, default=local.PORT)
+        here.add_argument("--fresh", action="store_true", help="start empty; what was recorded before is moved aside, not deleted")
+        here.add_argument("--no-browser", action="store_true", help="print the address instead of opening it")
+    sub.add_parser("example", help="a short agent with real model calls, recorded in Local Mode").set_defaults(run=example)
     for name, run, help_ in (
         ("doctor", doctor, "what stands between this machine and evidence somebody can check"),
         ("pending", pending, "records sent and never confirmed or refused"),

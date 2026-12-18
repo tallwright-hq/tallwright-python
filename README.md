@@ -1,17 +1,46 @@
-# Tallwright Python SDK
+# Tallwright
 
 [![PyPI](https://img.shields.io/pypi/v/tallwright-cloud.svg)](https://pypi.org/project/tallwright-cloud/)
 [![Python versions](https://img.shields.io/pypi/pyversions/tallwright-cloud.svg)](https://pypi.org/project/tallwright-cloud/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-**Tallwright Cloud Proof records what your AI agent did as tamper-evident evidence that somebody
-else can check offline, while the content of what it did stays on your own machine.**
+**See what your AI agent did, and whether anyone changed the record since.**
 
-Your code commits to each action where it happens. A salted address of the content goes to
-Tallwright; the content and the salt that opens the address stay with you. Tallwright seals the
-address into an append-only log, a witness countersigns the log's head, and for any record you can
-ask for an **exhibit**: one file that anyone can check offline with the public verifier, against the
-content you choose to disclose to them.
+Two lines in your agent. Its tool calls, model calls and answers are recorded with a fingerprint, so a later
+change shows.
+
+## Start on your own computer, free
+
+```bash
+pip install "tallwright-cloud[local]"
+tallwright-cloud local
+```
+
+Your browser opens with a one-minute guide. No account, and nothing leaves your computer.
+
+![Local Mode: what your agents did, by conversation, and a check of every entry](local-mode.svg)
+
+To record your own agent, put `TALLWRIGHT_KEY=local` in its `.env` and add:
+
+```python
+import tallwright_cloud as tallwright
+tallwright.init()  # first, before your agent framework is imported
+```
+
+OpenAI, Anthropic, LangGraph, the OpenAI Agents SDK, MCP and OpenTelemetry are then recorded by themselves.
+Local Mode is yours to keep using: it runs in the background, starts with your agent, and keeps what it recorded
+until you delete it. [More on Local Mode](https://docs.tallwright.com/python#local-mode)
+
+## When somebody else has to believe it
+
+In Local Mode every key is on your computer, so it proves nothing to others. With a Tallwright account,
+Tallwright's witness countersigns the log, and your customer can check a record without asking you. Your code
+stays the same; only the key changes.
+
+The content of what your agent did stays with you there too. Your code commits to each action where it happens: a
+salted address of the content goes to Tallwright, and the content and the salt that opens the address stay on
+your machine. For any record you can ask for an **exhibit**: one file that anyone can check offline with the
+public verifier, against the content you choose to disclose to them.
 
 This repository holds the SDK, [`tallwright-cloud`](packages/tallwright-cloud), the core it
 builds on, [`tallwright-core`](packages/tallwright-core), and the framework integrations below.
@@ -32,7 +61,7 @@ SDK itself, with nothing more to install.
   It sees a span only once it has ended, so it records after the fact and cannot hold a tool back.
 
 [`tallwright-verifier`](packages/tallwright-verifier) is the published verifier, `evidence-verify`: it checks a
-proof offline, and the SDK's test mode (`pip install "tallwright-cloud[dev]"`, then `tallwright-cloud dev`) runs it.
+proof offline, and Local Mode runs it.
 
 ## What the SDK does
 
@@ -75,7 +104,7 @@ the log and runs the witness, and nothing here claims they are independent of ea
 ## Installation
 
 ```bash
-pip install tallwright-cloud==1.0.0rc14
+pip install tallwright-cloud==1.0.0rc15
 ```
 
 Python 3.11, 3.12 or 3.13. This is a release candidate: pin the version as shown. The SDK requires
@@ -85,7 +114,7 @@ library's.
 An integration is installed as an extra, for example `pip install "tallwright-cloud[langgraph]"`
 (`[openai-agents]`, `[mcp]`, `[otel]`).
 
-## Quickstart
+## Quickstart, with an account
 
 You need a **recording key** from the Tallwright backoffice at <https://app.tallwright.com>.
 `tallwright-cloud setup`, run in your project's folder, connects it in the browser and writes the key

@@ -1,15 +1,19 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The test mode's log and its witness: what the fleet and the witness do live, on this computer.
+"""Local Mode's log and its witness: what the fleet and the witness do live, on this computer.
 
 **One log per customer**, as live: a record per line the door accepts, chained by ``prev_record_hash``, its
 leaf the record's hash, answered with the same ``tallwright-receipt/1`` a live door gives. The fields a live
-deployment fills in (the agent, its version, the operator, the retention class) name the test mode instead.
+deployment fills in (the agent, its version, the operator, the retention class) name Local Mode instead.
 
 **Sealed in seconds, not every fifteen minutes.** :meth:`Book.seal` does what a live anchor run does: a
 checkpoint over the log signed with the log's key, the witness's attestation of it (chained to its previous
 one, a cold start the first time) and a timestamp over its root. Three Ed25519 keys made on first use and
 kept in :func:`~tallwright_cloud.local.home`, so all three are this computer's: the policy names one
 organization for log and witness and asks for no separation (``min_separated=0``), which is the truth here.
+
+**A log changed on disk is sealed no further.** The witness signs a log only while it still begins with what
+it signed before, as a live one does. :meth:`Book.audit` reads the files again and names the entries that are
+not what was recorded.
 
 **A proof is the published format.** :meth:`Book.proof` builds the evidence bundle and the policy the
 verifier reads, from the verifier's own types, and :meth:`Book.verify` runs the verifier on them. Nothing
@@ -19,6 +23,7 @@ here checks anything itself: what the page says passed is what ``evidence-verify
 from __future__ import annotations
 
 import base64
+import bisect
 import hashlib
 import json
 import os
@@ -41,21 +46,22 @@ from tallwright_verifier.checkpoint import Checkpoint, SignedCheckpoint, checkpo
 from tallwright_verifier.policy import VerifierPolicy
 from tallwright_verifier.rfc3161 import TimestampToken, _token_bytes
 from tallwright_verifier.signature import Signature
+from tallwright_verifier.signature import verify as verify_signature
 from tallwright_verifier.verify import VerificationReport, verify_bundle
 
 from ..ids import agent_named, checked_ref
 
 #: Who runs this log and its witness: this computer, both. Named once, so the policy cannot claim two.
 OPERATOR = "this-computer"
-WITNESS_ID = "test-witness"
-TSA_ID = "test-timestamp"
-ORIGIN = "localhost/tallwright-test-mode/"
+WITNESS_ID = "local-witness"
+TSA_ID = "local-timestamp"
+ORIGIN = "localhost/tallwright-local/"
 #: What a live deployment fills into every record, here.
 DEPLOYED = {
-    "agent_system_id": "tallwright-test-mode",
-    "agent_version": "test",
+    "agent_system_id": "tallwright-local",
+    "agent_version": "local",
     "deployer_operator_id": OPERATOR,
-    "retention_class": "test",
+    "retention_class": "local",
 }
 LINE_FIELDS = frozenset({"record_id", "payload_hash", "action_type", "actor_authority", "agent_id", "timestamp"})
 RECEIPT_SCHEMA = "tallwright-receipt/1"
@@ -83,6 +89,24 @@ class Refused(ValueError):
 
 class Conflict(ValueError):
     """A record id already held for a different event (409)."""
+
+
+class Unreadable(OSError):
+    """A log whose file holds a line no record can be read from: nothing is added to it (503)."""
+
+
+@dataclass(frozen=True)
+class Audit:
+    """What a log's files say against what was recorded and sealed: the ids of entries changed, how many are
+    gone, and whether the file can be read to its end."""
+
+    changed: tuple[str, ...] = ()
+    missing: int = 0
+    readable: bool = True
+
+    @property
+    def intact(self) -> bool:
+        return not self.changed and not self.missing and self.readable
 
 
 class Keys:
@@ -184,15 +208,84 @@ class Book:
         self._folder = folder
         self._keys = keys
         self._lock = threading.RLock()
-        self._records = [Record.model_validate_json(line) for line in self._lines("records.jsonl")]
-        self._anchors = [Anchor.from_dict(json.loads(line), self.origin, keys) for line in self._lines("anchors.jsonl")]
+        self._mend("records.jsonl")
+        self._mend("anchors.jsonl")
+        self._records, self._readable = self._read()
+        #: Each record's hash, once: a log kept for months is sealed and proven over them, not hashed again.
+        self._hashes = [record.record_hash() for record in self._records]
+        self._anchors: list[Anchor] = []
+        for line in self._lines("anchors.jsonl"):
+            try:
+                self._anchors.append(Anchor.from_dict(json.loads(line), self.origin, keys))
+            except (ValueError, KeyError, TypeError):
+                self._readable = False
+                break
         self._index = {record.record_id: i for i, record in enumerate(self._records)}
+        #: Whether the log still begins with what its witness last signed; it seals nothing more once it does not.
+        self.sealing = self._readable and self._holds(self._hashes)
 
     def _lines(self, name: str) -> list[str]:
         try:
             return [line for line in (self._folder / name).read_text(encoding="utf-8").splitlines() if line.strip()]
         except FileNotFoundError:
             return []
+
+    def _read(self) -> tuple[list[Record], bool]:
+        """The records on disk, and whether every line of the file is one; those before a line that is not."""
+        records: list[Record] = []
+        for line in self._lines("records.jsonl"):
+            try:
+                records.append(Record.model_validate_json(line))
+            except ValidationError:
+                return records, False
+        return records, True
+
+    def _mend(self, name: str) -> None:
+        """Cut a last line that was never finished, as a power cut leaves one: nobody was told it was recorded, and
+        the next line would be written onto it."""
+        path = self._folder / name
+        try:
+            held = path.read_bytes()
+        except FileNotFoundError:
+            return
+        if held and not held.endswith(b"\n"):
+            with open(path, "r+b") as file:
+                file.truncate(held.rfind(b"\n") + 1)
+
+    def _holds(self, hashes: list[bytes]) -> bool:
+        """Whether ``hashes`` begins with the log the witness last signed, under this log's own signature."""
+        if not self._anchors:
+            return True
+        last = self._anchors[-1].checkpoint
+        size = last.checkpoint.tree_size
+        return (
+            len(hashes) >= size
+            and merkle.merkle_root(hashes[:size]) == last.checkpoint.root_hash
+            and verify_signature(checkpoint_bytes(last.checkpoint), last.signature)
+        )
+
+    def audit(self) -> Audit:
+        """Read the log's file again and say which entries are not what was recorded.
+
+        An entry is named where its hash differs from the one held since it was recorded, or, for a log changed
+        before this start, where the entry after it no longer follows it. A change the chain cannot place (to the
+        last entry, or to a file rewritten from one entry on) still breaks the seal: the last entry is named then.
+        """
+        with self._lock:
+            held, sealing = [(record.record_id, known) for record, known in zip(self._records, self._hashes, strict=True)], self.sealing
+            records, readable = self._read()
+            readable = readable and self._readable
+        changed = {name for (name, known), record in zip(held, records, strict=False) if record.record_hash() != known}
+        if not sealing:
+            changed |= {
+                records[i].record_id
+                for i in range(len(records) - 1)
+                if records[i + 1].prev_record_hash != records[i].record_hash_address()
+            }
+            if not changed and records and readable and len(records) >= (self._anchors[-1].size if self._anchors else 0):
+                changed.add(records[-1].record_id)
+        sealed = self._anchors[-1].size if self._anchors else 0
+        return Audit(tuple(sorted(changed)), max(0, max(len(held), sealed) - len(records)) if readable else 0, readable)
 
     def _append(self, name: str, lines: list[str]) -> None:
         self._folder.mkdir(parents=True, exist_ok=True)
@@ -206,6 +299,8 @@ class Book:
     def record(self, lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Take ``lines``, all or none; one receipt per line, in the order sent."""
         with self._lock:
+            if not self._readable:
+                raise Unreadable(f"the log of {self.customer} cannot be read past entry {len(self._records)}, so nothing is added to it")
             fresh: list[Record] = []
             minted: dict[str, Record] = {}
             sent: list[tuple[Record, bool, bool]] = []
@@ -227,6 +322,7 @@ class Book:
                 for record in fresh:
                     self._index[record.record_id] = len(self._records)
                     self._records.append(record)
+                    self._hashes.append(record.record_hash())
             size = len(self._records)
             return [
                 {
@@ -243,6 +339,11 @@ class Book:
                 }
                 for record, new, stated in sent
             ]
+
+    def held(self, record_id: str) -> Record | None:
+        """The record by that id, or None."""
+        with self._lock:
+            return self._held(record_id)
 
     def _held(self, record_id: object) -> Record | None:
         index = self._index.get(record_id) if isinstance(record_id, str) else None
@@ -282,9 +383,9 @@ class Book:
         with self._lock:
             size = len(self._records)
             last = self._anchors[-1] if self._anchors else None
-            if size == 0 or (last is not None and last.size >= size):
+            if size == 0 or (last is not None and last.size >= size) or not self.sealing:
                 return None
-            cp = Checkpoint(self.origin, size, merkle.merkle_root([record.record_hash() for record in self._records]))
+            cp = Checkpoint(self.origin, size, merkle.merkle_root(self._hashes))
             signed = SignedCheckpoint(cp, self._keys.sign("log", checkpoint_bytes(cp)))
             seen, follows = (0, genesis_link(self.origin)) if last is None else (last.size, last.link)
             attested = now()
@@ -307,7 +408,23 @@ class Book:
             return [(record, self._covering(i)) for i, record in enumerate(self._records)]
 
     def _covering(self, index: int) -> Anchor | None:
-        return next((anchor for anchor in self._anchors if anchor.size > index), None)
+        at = bisect.bisect_right(self._anchors, index, key=lambda anchor: anchor.size)
+        return self._anchors[at] if at < len(self._anchors) else None
+
+    def __len__(self) -> int:
+        return len(self._records)
+
+    def sealed(self) -> int:
+        """How many entries, from the first, the witness has sealed."""
+        with self._lock:
+            return self._anchors[-1].size if self._anchors else 0
+
+    def sealed_at(self, record_id: str) -> str | None:
+        """When ``record_id`` was first sealed, or None."""
+        with self._lock:
+            index = self._index.get(record_id)
+            anchor = None if index is None else self._covering(index)
+            return None if anchor is None else anchor.token.gen_time
 
     def proof(self, record_id: str) -> tuple[EvidenceBundle, VerifierPolicy] | None:
         """The evidence bundle of ``record_id`` and the policy to read it with; None until it is sealed."""
@@ -316,7 +433,7 @@ class Book:
             anchor = None if index is None else self._covering(index)
             if index is None or anchor is None:
                 return None
-            leaves = [record.record_hash() for record in self._records[: anchor.size]]
+            leaves = self._hashes[: anchor.size]
             bundle = EvidenceBundle(
                 self._records[index],
                 index,

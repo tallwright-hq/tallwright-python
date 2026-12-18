@@ -16,7 +16,7 @@ address follows from it (``https://ingest.tallwright.com/<book>``), and nothing 
 opened to the derived key, or made — with every check the backoffice applies to a new Environment — and
 the record is sent again. A 404 that is not the door's own answer (no body, or none of its JSON) is the
 host's, for an account whose book is not there yet, and is met the same way; a 404 the door itself
-answers keeps its meaning. A refusal the backoffice states (the company's details before a fourth
+answers keeps its meaning. A refusal the backoffice states (a plan that has no room for another
 Environment, a closed Environment) is said in the problem and the records stay pending; one that decides
 nothing is tried again later, as any answer that decides nothing is.
 """
@@ -101,7 +101,7 @@ class Customers:
         on_problem: Problem | None = None,
         names: Callable[[str], str | None] | None = None,
     ) -> None:
-        # Test mode (`local.py`): the door is `tallwright-cloud dev` on this computer, each customer's key is
+        # Local Mode (`local.py`): the door is on this computer, each customer's key is
         # `local.<customer>`, and there is no backoffice to make an Environment in.
         self._local = key == local.KEY
         found = RECORD_KEY.fullmatch(key)

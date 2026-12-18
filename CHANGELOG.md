@@ -1,5 +1,24 @@
 # Changelog
 
+## tallwright-cloud 1.0.0rc15
+
+`pip install tallwright-cloud==1.0.0rc15`. `tallwright-core` 0.1.2, `tallwright-verifier` 0.1.2,
+`tallwright-langgraph` 0.1.4, `tallwright-mcp` 0.1.5, `tallwright-openai-agents` 0.1.5 and
+`tallwright-otel` 0.1.9 are unchanged.
+
+- Test mode is now **Local Mode**, to keep using and not only to try: `pip install "tallwright-cloud[local]"`,
+  then `tallwright-cloud local`. It runs in the background, and `tallwright.init()` with `TALLWRIGHT_KEY=local`
+  starts it when it is not running, so recording goes on after a restart of the computer.
+  `tallwright-cloud local stop` ends it.
+- Its page shows what your agents did by conversation, with a search and filters by agent, customer and period.
+- Whenever the page is opened it checks every entry, and names the ones that were changed after they were
+  recorded: the content, or the log's own file. A log that was changed is sealed no further.
+- It stays quick with many entries: the page no longer reads every entry each second.
+- `tallwright-cloud dev` still runs it in the terminal and prints each entry, and the `dev` extra still installs
+  what it needs.
+- It keeps its log, keys and evidence in `~/.tallwright/local` (`TALLWRIGHT_LOCAL_HOME`). What test mode recorded
+  stays where it was, in `~/.tallwright/test-mode`, and is not read.
+
 ## tallwright-cloud 1.0.0rc14, tallwright-openai-agents 0.1.5, tallwright-otel 0.1.9
 
 `pip install tallwright-cloud==1.0.0rc14`. `tallwright-core` 0.1.2, `tallwright-verifier` 0.1.2,

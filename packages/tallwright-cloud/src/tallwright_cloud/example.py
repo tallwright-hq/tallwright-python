@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""``tallwright-cloud example``: a short agent with real model calls, recorded in test mode.
+"""``tallwright-cloud example``: a short agent with real model calls, recorded in Local Mode.
 
 A practice's booking assistant: a customer asks to move an appointment, the model calls a tool to move it
 and answers. Nothing in it records by hand: ``tallwright.init()`` turns the OpenAI and Anthropic clients on,
@@ -82,7 +82,7 @@ def run(say: Callable[[str], None] = print) -> int:
 
     # First, before the provider's package is imported: init() turns its client on where it is imported.
     if tallwright.init(key=local.KEY) is None:
-        say("tallwright-cloud example: test mode could not be turned on; the log says why.")
+        say("tallwright-cloud example: Local Mode could not be turned on; the log says why.")
         return 1
     try:
         module = importlib.import_module(provider)
@@ -103,5 +103,5 @@ def run(say: Callable[[str], None] = print) -> int:
     if not left.complete:
         say(f"{left.pending} entries are not recorded yet. Is tallwright-cloud dev running? They are sent when it is.")
         return 1
-    say("Recorded in test mode. Open tallwright-cloud dev to see and check the entries.")
+    say("Recorded in Local Mode. Run tallwright-cloud local to see and check the entries.")
     return 0

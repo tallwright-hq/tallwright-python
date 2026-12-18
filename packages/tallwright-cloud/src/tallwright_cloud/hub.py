@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -120,7 +121,7 @@ def init(
     if not key:
         _turned_off(NO_KEY, logging.WARNING)
         return None
-    # In test mode the evidence is kept where `tallwright-cloud dev` reads it, whatever folder the agent runs in.
+    # In Local Mode the evidence is kept where its page reads it, whatever folder the agent runs in.
     default = str(local.evidence()) if key == local.KEY else DEFAULT_EVIDENCE
     kept = evidence if evidence is not None else (settings.get("TALLWRIGHT_EVIDENCE") or default)
     try:
@@ -166,12 +167,12 @@ def _recorder_for(
         )
     else:
         made = Tallwright(ingest, key, kept, timeout=timeout, on_problem=on_problem)
-    if key == local.KEY and isinstance(made, Customers) and not local.running(made.url):
-        made.close()
-        raise OSError(
-            f"test mode is not running at {made.url}. Start it in a second terminal with `tallwright-cloud dev`, "
-            "then run your agent again"
-        )
+    if key == local.KEY and isinstance(made, Customers):
+        if why := local.start(made.url):
+            made.close()
+            raise OSError(why)
+        if sys.stderr is not None:  # a program without a window has none
+            sys.stderr.write(f"Tallwright Local Mode: recording on this computer. See it at {made.url}\n")
     del key
     if isinstance(kept, store.S3Evidence) and (problems := kept.check()):
         # Once, before anything records: a bucket that replaces what it was told to create only if absent would

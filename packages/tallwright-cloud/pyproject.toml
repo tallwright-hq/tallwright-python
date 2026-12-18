@@ -15,7 +15,7 @@ name = "tallwright-cloud"
 # A release candidate first, and 1.0.0 once it has been used for real. While it is the only release, a
 # plain `pip install tallwright-cloud` installs it: pip leaves a pre-release out only when a final release
 # matches. `__version__` and the User-Agent say the same.
-version = "1.0.0rc14"
+version = "1.0.0rc15"
 description = "Tallwright - Cloud Proof from Python: the content stays with you, a salted address is recorded"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -47,8 +47,9 @@ otel = ["tallwright-otel>=0.1.8"]
 # Evidence in a bucket of your own (`TALLWRIGHT_EVIDENCE=s3://bucket/prefix`), through boto3: conditional writes
 # (If-None-Match) came to botocore with 1.35.
 s3 = ["boto3>=1.35,<2"]
-# Test mode, `tallwright-cloud dev`: its witness signs with `cryptography`, and its proofs are read by the
-# published verifier, which brings it. The `langgraph-cli[inmem]` shape: `pip install "tallwright-cloud[dev]"`.
+# Local Mode, `tallwright-cloud local`: its witness signs with `cryptography`, and its proofs are read by the
+# published verifier, which brings it. `dev` is the same under the name it had first.
+local = ["tallwright-verifier>=0.1.2,<0.2"]
 dev = ["tallwright-verifier>=0.1.2,<0.2"]
 
 # Source is the public repository the release is published from: PyPI marks a Source address verified only
