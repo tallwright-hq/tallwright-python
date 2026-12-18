@@ -1,5 +1,19 @@
 # Changelog
 
+## tallwright-cloud 1.0.0rc16
+
+`pip install tallwright-cloud==1.0.0rc16`. `tallwright-core` 0.1.2, `tallwright-verifier` 0.1.2,
+`tallwright-langgraph` 0.1.4, `tallwright-mcp` 0.1.5, `tallwright-openai-agents` 0.1.5 and
+`tallwright-otel` 0.1.9 are unchanged.
+
+- Streamed answers of the OpenAI and Anthropic clients are recorded: each piece goes to your code as it comes, and
+  once the answer has ended, its text and each tool call it asks for are recorded, as for one that came whole.
+  Before, only the request was. An answer that breaks off is recorded as far as it came.
+- Also recorded now: the clients' `parse` and `stream` helpers, and Anthropic's `client.beta.messages`.
+- Local Mode starts on a Mac. It waited for the name of `127.0.0.1` before it listened, which a Mac can take half
+  a minute to give.
+- Local Mode's background process is no longer given your agent's keys.
+
 ## tallwright-cloud 1.0.0rc15
 
 `pip install tallwright-cloud==1.0.0rc15`. `tallwright-core` 0.1.2, `tallwright-verifier` 0.1.2,

@@ -22,6 +22,7 @@ import io
 import json
 import os
 import secrets
+import socketserver
 import subprocess
 import sys
 import threading
@@ -550,6 +551,12 @@ class _Listening(ThreadingHTTPServer):
     first still listens on, and requests reach either; without it the second start is refused, as elsewhere."""
 
     allow_reuse_address = sys.platform != "win32"
+
+    def server_bind(self) -> None:
+        """Bind, and look up no name: ``HTTPServer`` asks what 127.0.0.1 is called before it listens, and a Mac can
+        take half a minute to answer, or longer without a network."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "127.0.0.1", int(self.server_address[1])
 
 
 def set_aside(home: Path) -> Path | None:

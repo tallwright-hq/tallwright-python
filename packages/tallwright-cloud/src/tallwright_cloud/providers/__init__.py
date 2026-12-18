@@ -14,8 +14,8 @@ one that hands the recorder:
 
 The reply is where a promise to a customer stands ("you will get a credit note"), and the last answer of a
 conversation has no next request to carry it, so it is sealed with the request it answers, in the one record:
-no record more, and no anchor more. ``reply`` is None where no answer was read: the call raised, the answer was
-streamed (see below), or it is not one this reads (a raw response). Named credential keys in it are withheld and
+no record more, and no anchor more. ``reply`` is None where no answer was read: the call raised, nothing of a
+streamed answer came, or it is not one this reads (a raw response). Named credential keys in it are withheld and
 their paths named in ``withheld_reply_keys``, and what its allowlist leaves out in ``omitted_reply_fields``.
 
 **Nothing waits on the caller's thread.** After the call returns, the caller's thread copies the request's lists
@@ -27,10 +27,12 @@ message's named fields, the content-part and input-item types named in each clie
 reasoning items and thinking blocks, and any type that does not exist yet, are replaced by a marker, and where
 they were is named, so a reader can tell "left out" from "never there".
 
-**A streamed answer is not read.** With ``stream=True`` the request is recorded as context and the stream is
-handed back as it came: the answer arrives in pieces, after ``create`` has returned, and neither its text nor what
-the model asked for in it is recorded here (``reply`` is None). A framework integration records the tool calls of a
-streamed run, and ``tallwright-otel`` the reply LiveKit Agents' streamed requests carry on their spans.
+**A streamed answer is recorded once it has ended** (:class:`Pieces`), the way Sentry's and Langfuse's integrations
+read one. Each piece goes to the caller at once, as it came, and is noted on its way; nothing waits. With the last
+piece, the SDK's thread puts the answer together (``whole``) and records it as any other: the reply in the request's
+context record, and an action for each tool call. An answer that breaks off (the caller stops reading, the connection
+fails, the process ends) is recorded as far as it came: its text, which the customer may have been shown, with
+nothing said for why it stopped, and only those tool calls that had arrived in full.
 
 **Recorded once.** A model call another integration records is left to it: one made inside a framework whose
 integration records it (:func:`~tallwright_cloud.hub.recorded_by`), and one under a span ``tallwright-otel``
@@ -44,11 +46,14 @@ the client itself raises is raised unchanged.
 
 from __future__ import annotations
 
+import contextvars
 import functools
 import inspect
 import json
 import logging
-from collections.abc import Callable, Mapping
+import os
+import weakref
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from typing import Any
 
 from tallwright_core.redact import CREDENTIAL_KEYS, scrub
@@ -67,6 +72,9 @@ Actions = Callable[[Any], list[tuple[dict[str, Any], str]]]
 #: What the answer says, as the fields it adds to the context record (:func:`replied`); given None where no answer
 #: was read, it gives those fields saying so (:func:`unread`).
 Reply = Callable[[Any], dict[str, Any]]
+#: The answer a stream's pieces spell, in the shape it has when it comes whole, or None when they spell none. Told
+#: whether the stream came to its end: of one that did not, a tool call still being written is left out.
+Whole = Callable[[list[Any], bool], "dict[str, Any] | None"]
 
 
 def unread() -> dict[str, Any]:
@@ -166,40 +174,154 @@ def _snapshot(kwargs: Mapping[str, Any]) -> dict[str, Any]:
     return {key: list(value) if isinstance(value, list) else value for key, value in kwargs.items()}
 
 
-def _hand(
-    client: Any, context: Context, actions: Actions, reply: Reply | None, kwargs: Mapping[str, Any], answer: Any, raised: bool
+class Pieces:
+    """A streamed answer on its way to the caller: what came so far, and what is done once, when it has ended.
+
+    The provider's stream object stays the one it made; only the iterator inside it is followed (``_iterator``, in
+    both clients). It ends with its last piece, where the stream is closed (a ``with`` that is left included), and
+    with the object it is kept on, for a stream the caller drops half-read.
+    """
+
+    def __init__(self, ended: Callable[[list[Any], bool], None]) -> None:
+        self.held: list[Any] = []
+        self._ended: Callable[[list[Any], bool], None] | None = ended
+        self._pid = os.getpid()
+
+    def end(self, complete: bool = False) -> None:
+        if os.getpid() != self._pid:
+            return  # the child of a fork: the answer is the parent's to record
+        ended, self._ended = self._ended, None
+        if ended is not None:
+            ended(self.held, complete)
+
+    def __del__(self) -> None:
+        try:
+            self.end()
+        except Exception:  # noqa: BLE001, S110 - the interpreter may be going down, and nobody could be told
+            pass
+
+    def follow(self, source: Iterator[Any]) -> Iterator[Any]:
+        try:
+            for piece in source:
+                self.held.append(piece)
+                yield piece
+            self.end(complete=True)
+        finally:
+            self.end()
+
+    async def afollow(self, source: AsyncIterator[Any]) -> AsyncIterator[Any]:
+        try:
+            async for piece in source:
+                self.held.append(piece)
+                yield piece
+            self.end(complete=True)
+        finally:
+            self.end()
+            close = getattr(source, "aclose", None)
+            if close is not None:
+                await close()
+
+
+def _followed(stream: Any, ended: Callable[[list[Any], bool], None]) -> bool:
+    """Follow ``stream``, one of the clients' own; False for anything else, which is then not read."""
+    source: Any = getattr(stream, "_iterator", None)
+    if not hasattr(source, "__next__") and not hasattr(source, "__anext__"):
+        return False
+    pieces = Pieces(ended)
+    stream._iterator = pieces.follow(source) if hasattr(source, "__next__") else pieces.afollow(source)
+    stream._tallwright_pieces = pieces
+    if hasattr(stream, "close"):
+        stream.close = _closing(weakref.ref(stream), pieces)
+    handoff.arriving(pieces)
+    return True
+
+
+def _closing(stream: Callable[[], Any], pieces: Pieces) -> Callable[[], Any]:
+    """The stream's own ``close``, and the end of what came through it. The stream is held weakly: a client that
+    takes care to be let go as soon as it is dropped (Anthropic's) still is."""
+
+    def close() -> Any:
+        one = stream()
+        closed = None if one is None else type(one).close(one)
+        if not inspect.isawaitable(closed):
+            pieces.end()
+            return closed
+
+        async def finish() -> Any:
+            try:
+                return await closed
+            finally:
+                pieces.end()
+
+        return finish()
+
+    return close
+
+
+class Call:
+    """One model call, as it was made: the request copied, and the customer, conversation and agent it was made for,
+    so that an answer that ends later, perhaps elsewhere, is recorded where the call belongs."""
+
+    def __init__(self, client: Any, context: Context, actions: Actions, reply: Reply | None, whole: Whole | None, kwargs: Mapping[str, Any]) -> None:
+        self._client, self._context, self._actions, self._reply, self._whole = client, context, actions, reply, whole
+        self._request = _snapshot(kwargs)
+        self._where = contextvars.copy_context()
+
+    def answered(self, answer: Any) -> None:
+        """The call returned ``answer``: whole, or as a stream, which is followed to its end."""
+        if not _streamed(self._request):
+            self._hand(lambda: answer)
+        else:
+            self.streams(answer)
+
+    def streams(self, stream: Any) -> None:
+        whole = self._whole
+        try:
+            if whole is not None and _followed(stream, lambda held, complete: self._hand(lambda: whole(held, complete))):
+                return
+        except Exception as failed:  # noqa: BLE001 - best effort must not stop the call, and says so
+            LOG.warning("a streamed answer is not read: %s; its request is recorded (best effort)", type(failed).__name__)
+        self._hand(None)
+
+    def raised(self) -> None:
+        self._hand(None)
+
+    def _hand(self, read: Callable[[], Any] | None) -> None:
+        """Hand the call to the SDK's thread (``handoff.py``): what the model received, and, for an answer that was
+        read, what it says and what it asks for. All that happens here is a queue: the answer is put together and
+        projected on the SDK's thread, as the request is."""
+        context, actions, reply, request = self._context, self._actions, self._reply, self._request
+
+        def build() -> list[tuple[Any, str | None]]:
+            answer = None if read is None else read()
+            content = context(request)
+            if reply is not None:
+                content |= reply(answer)
+            made: list[tuple[Any, str | None]] = [(content, None)]
+            if answer is not None:
+                made += actions(answer)
+            return made
+
+        try:
+            self._where.run(lambda: handoff.hand("a model call", hub.bound(self._client), build))
+        except Exception as failed:  # noqa: BLE001 - best effort must not stop the call, and says so
+            LOG.warning("a model call was not recorded: %s; the call goes on (best effort)", type(failed).__name__)
+
+
+def patch(
+    owner: Any, client: Any, context: Context, actions: Actions, reply: Reply | None = None, whole: Whole | None = None, name: str = "create"
 ) -> None:
-    """Hand the call to the SDK's thread (``handoff.py``): what the model received, and, for an answer that came
-    whole, what it says and what it asks for. All that happens here is a copy and a queue: the answer is read on
-    the SDK's thread, as the request is projected there."""
-    request = _snapshot(kwargs)
-
-    def build() -> list[tuple[Any, str | None]]:
-        read = not raised and not _streamed(request)  # a stream is handed back unread (see the module's docstring)
-        content = context(request)
-        if reply is not None:
-            content |= reply(answer if read else None)
-        made: list[tuple[Any, str | None]] = [(content, None)]
-        if read:
-            made += actions(answer)
-        return made
-
-    try:
-        handoff.hand("a model call", hub.bound(client), build)
-    except Exception as failed:  # noqa: BLE001 - best effort must not stop the call, and says so
-        LOG.warning("a model call was not recorded: %s; the call goes on (best effort)", type(failed).__name__)
-
-
-def patch(owner: Any, client: Any, context: Context, actions: Actions, reply: Reply | None = None) -> None:
-    """``owner.create`` hands ``client`` what each call received, what its answer says (``reply``, in the same
-    context record) and what its answer asks for; once.
+    """``owner.<name>`` hands ``client`` what each call received, what its answer says (``reply``, in the same
+    context record) and what its answer asks for; once. ``whole`` puts a streamed answer together; without it, a
+    stream is handed back unread.
 
     Decided after the call, so a span another integration records it by, started inside the call by an
     instrumentation of the client, is seen too (:func:`~tallwright_cloud.hub.note_recorded`).
     """
-    original = owner.create
-    if getattr(original, MARK, False):
-        return
+    original = getattr(owner, name, None)
+    if original is None or getattr(original, MARK, False):
+        return  # a client from before this method, or turned on already
+    made_for = functools.partial(Call, client, context, actions, reply, whole)
 
     # Unwrapped: a client may decorate its async `create` with a plain function that returns the coroutine.
     if inspect.iscoroutinefunction(inspect.unwrap(original)):
@@ -208,15 +330,15 @@ def patch(owner: Any, client: Any, context: Context, actions: Actions, reply: Re
         async def acreate(self: Any, *args: Any, **kwargs: Any) -> Any:
             if hub.framework() is not None:
                 return await original(self, *args, **kwargs)
-            before = hub.noted()
+            call, before = made_for(kwargs), hub.noted()
             try:
                 answer = await original(self, *args, **kwargs)
             except BaseException:
                 if hub.noted() == before:
-                    _hand(client, context, actions, reply, kwargs, None, raised=True)
+                    call.raised()
                 raise
             if hub.noted() == before:
-                _hand(client, context, actions, reply, kwargs, answer, raised=False)
+                call.answered(answer)
             return answer
 
         made: Any = acreate
@@ -226,17 +348,86 @@ def patch(owner: Any, client: Any, context: Context, actions: Actions, reply: Re
         def create(self: Any, *args: Any, **kwargs: Any) -> Any:
             if hub.framework() is not None:
                 return original(self, *args, **kwargs)
-            before = hub.noted()
+            call, before = made_for(kwargs), hub.noted()
             try:
                 answer = original(self, *args, **kwargs)
             except BaseException:
                 if hub.noted() == before:
-                    _hand(client, context, actions, reply, kwargs, None, raised=True)
+                    call.raised()
                 raise
             if hub.noted() == before:
-                _hand(client, context, actions, reply, kwargs, answer, raised=False)
+                call.answered(answer)
             return answer
 
         made = create
     setattr(made, MARK, True)
-    owner.create = made
+    setattr(owner, name, made)
+
+
+def patch_manager(owner: Any, client: Any, context: Context, actions: Actions, reply: Reply, whole: Whole) -> None:
+    """``owner.stream``, the helper that sends its request only when the ``with`` it returns is entered
+    (Anthropic's, which does not go through ``create``): the request, and the answer once it has ended."""
+    original = getattr(owner, "stream", None)
+    if original is None or getattr(original, MARK, False):
+        return
+
+    @functools.wraps(original)
+    def stream(self: Any, *args: Any, **kwargs: Any) -> Any:
+        manager = original(self, *args, **kwargs)
+        if hub.framework() is None:
+            try:
+                manager._tallwright_call = Call(client, context, actions, reply, whole, kwargs)
+                _entered(type(manager))
+            except Exception as failed:  # noqa: BLE001 - best effort must not stop the call, and says so
+                LOG.warning("a model call is not recorded: %s; the call goes on (best effort)", type(failed).__name__)
+        return manager
+
+    setattr(stream, MARK, True)
+    owner.stream = stream
+
+
+def _entered(manager: Any) -> None:
+    """Have a manager of this class hand its call on when it is entered; once."""
+    name = "__aenter__" if hasattr(manager, "__aenter__") else "__enter__"
+    original = getattr(manager, name)
+    if getattr(original, MARK, False):
+        return
+
+    def opened(call: Call | None, before: int, stream: Any) -> None:
+        if call is not None and hub.noted() == before:
+            call.streams(getattr(stream, "_raw_stream", None))
+
+    def failed(call: Call | None, before: int) -> None:
+        if call is not None and hub.noted() == before:
+            call.raised()
+
+    if name == "__aenter__":
+
+        @functools.wraps(original)
+        async def aenter(self: Any) -> Any:
+            call, before = self.__dict__.pop("_tallwright_call", None), hub.noted()
+            try:
+                stream = await original(self)
+            except BaseException:
+                failed(call, before)
+                raise
+            opened(call, before, stream)
+            return stream
+
+        made: Any = aenter
+    else:
+
+        @functools.wraps(original)
+        def enter(self: Any) -> Any:
+            call, before = self.__dict__.pop("_tallwright_call", None), hub.noted()
+            try:
+                stream = original(self)
+            except BaseException:
+                failed(call, before)
+                raise
+            opened(call, before, stream)
+            return stream
+
+        made = enter
+    setattr(made, MARK, True)
+    setattr(manager, name, made)

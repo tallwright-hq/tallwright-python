@@ -22,6 +22,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -87,7 +88,7 @@ def start(url: str, wait: float = 15.0) -> str | None:
                 stdout=said,
                 stderr=said,
                 cwd=kept,
-                env=os.environ | {"TALLWRIGHT_LOCAL_HOME": str(kept.resolve())},
+                env=_without_secrets() | {"TALLWRIGHT_LOCAL_HOME": str(kept.resolve())},
                 **_apart(),
             )
     except OSError as failed:
@@ -100,6 +101,16 @@ def start(url: str, wait: float = 15.0) -> str | None:
             break
         time.sleep(0.05)
     return f"Local Mode could not be started at {url}; {kept / 'local-mode.log'} says why"
+
+
+#: What an agent's environment calls its secrets.
+_SECRET = re.compile(r"KEY|TOKEN|SECRET|PASSW|CREDENTIAL", re.I)
+
+
+def _without_secrets() -> dict[str, str]:
+    """The environment for a process that stays when the agent has ended: without the agent's keys, which it has no
+    use for (its model provider's, its database's, the recording key)."""
+    return {name: value for name, value in os.environ.items() if not _SECRET.search(name)}
 
 
 def _apart() -> dict[str, Any]:

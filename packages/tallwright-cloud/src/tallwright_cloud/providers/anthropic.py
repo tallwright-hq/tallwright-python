@@ -7,7 +7,11 @@ action. A message keeps its ``role`` and ``content``, and its content the blocks
 LangGraph's integration commits to; the reply keeps the blocks in :data:`REPLY_BLOCKS`. A ``thinking`` or
 ``redacted_thinking`` block, or a type that does not exist yet, is left out, and where it was is named.
 
-The module is patched where the program imports it (``imports.py``), never imported here.
+``messages.parse`` is recorded as ``create`` is. A streamed answer, ``create(stream=True)``'s or the ``messages.stream``
+helper's, is recorded once it has ended (:func:`whole`). So are the beta API's (``client.beta.messages``), which the
+client's tool runner calls.
+
+The modules are patched where the program imports them (``imports.py``), never imported here.
 """
 
 from __future__ import annotations
@@ -19,10 +23,11 @@ from typing import Any
 from tallwright_core.redact import CREDENTIAL_KEYS, scrub
 
 from .. import imports
-from . import arguments, dropped, listed, named, parts, patch, plain, replied, text, unread
+from . import arguments, dropped, listed, named, parts, patch, patch_manager, plain, replied, text, unread
 
-#: The module the Messages API's two classes are in, patched when the program imports it.
+#: The modules the Messages API's two classes are in, patched when the program imports them.
 MESSAGES = "anthropic.resources.messages"
+BETA = "anthropic.resources.beta.messages"
 
 #: The fields of a message that are committed to.
 MESSAGE_FIELDS = ("role", "content")
@@ -109,18 +114,54 @@ def reply(answer: Any) -> dict[str, Any]:
     (:func:`actions`); any other block (thinking, a tool the provider ran itself) is left out, and where it was named."""
     found = plain(answer)
     if not isinstance(found, Mapping):
-        return {**unread(), "stop_reason": None}  # not read: raised, streamed, or not an answer this reads
+        return {**unread(), "stop_reason": None}  # not read: raised, nothing of a stream came, or not an answer this reads
     blocks = [block for block in listed(found.get("content")) if not (isinstance(block, Mapping) and block.get("type") == "tool_use")]
     kept, omitted = parts(blocks, REPLY_BLOCKS, OMITTED, "reply")
     return {**replied(kept, omitted), "stop_reason": text(found.get("stop_reason"))}
 
 
+def whole(pieces: list[Any], complete: bool) -> dict[str, Any] | None:
+    """The answer a stream's events spell. A ``tool_use`` block counts once it has arrived in full
+    (``content_block_stop``): of a stream that broke off, one still being written is left out."""
+    message: dict[str, Any] = {}
+    blocks: dict[int, dict[str, Any]] = {}
+    written: dict[int, str] = {}
+    full: set[int] = set()
+    for event in map(plain, pieces):
+        if not isinstance(event, Mapping):
+            continue
+        kind, at, delta = event.get("type"), event.get("index") or 0, event.get("delta") or {}
+        if kind == "message_start":
+            message = {key: value for key, value in (event.get("message") or {}).items() if key != "content"}
+        elif kind == "content_block_start":
+            blocks[at] = dict(event.get("content_block") or {})
+        elif kind == "content_block_delta" and at in blocks:
+            if delta.get("type") == "text_delta":
+                blocks[at]["text"] = (blocks[at].get("text") or "") + (delta.get("text") or "")
+            elif delta.get("type") == "input_json_delta":
+                written[at] = written.get(at, "") + (delta.get("partial_json") or "")
+            elif delta.get("type") == "citations_delta":
+                blocks[at]["citations"] = [*(blocks[at].get("citations") or []), delta.get("citation")]
+        elif kind == "content_block_stop":
+            full.add(at)
+        elif kind == "message_delta":
+            message["stop_reason"] = delta.get("stop_reason") or message.get("stop_reason")
+    for at, spelled in written.items():
+        if spelled:
+            blocks[at]["input"] = spelled  # parsed where the arguments are read (``arguments``)
+    kept = [blocks[at] for at in sorted(blocks) if at in full or blocks[at].get("type") != "tool_use"]
+    return {**message, "content": kept} if message or kept else None
+
+
 def auto(client: Any) -> None:
-    """Every Anthropic ``messages.create`` from now on records into ``client``: patched now if the program imported
-    the module, else when it does."""
+    """Every Anthropic Messages API call (``create``, ``parse``, ``stream``), the beta API's included, from now on
+    records into ``client``: patched now if the program imported the module, else when it does."""
 
     def messages(module: ModuleType) -> None:
-        patch(module.Messages, client, context, actions, reply)
-        patch(module.AsyncMessages, client, context, actions, reply)
+        for owner in (module.Messages, module.AsyncMessages):
+            patch(owner, client, context, actions, reply, whole)
+            patch(owner, client, context, actions, reply, name="parse")
+            patch_manager(owner, client, context, actions, reply, whole)
 
     imports.when_imported(MESSAGES, messages)
+    imports.when_imported(BETA, messages)

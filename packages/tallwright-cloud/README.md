@@ -82,9 +82,11 @@ and in the same record what it answered (`reply`), its text, a refusal and why i
 raised is recorded with `reply` set to None. The reply is where a promise to a customer stands, and the
 last answer of a conversation has no next request to carry it. Each tool call the answer asks for is an
 action named by the tool, its arguments with credential keys withheld. Reasoning is never recorded, in
-the request or in the reply. Two limits: a streamed answer (`stream=True`) is not read, so only its
-request is recorded and `reply` is None, and `parse`, `messages.stream` and `with_streaming_response`
-are not recorded at all. A call made under a model span that `tallwright-otel`
+the request or in the reply. The clients' `parse` and `stream` helpers and Anthropic's `client.beta.messages`
+are recorded the same way. A streamed answer goes to your code piece by piece, as it comes, and is recorded
+once it has ended; one that breaks off is recorded as far as it came, with only the tool calls that had
+arrived in full. One limit: an answer asked for with `with_raw_response` or `with_streaming_response` is
+not read. A call made under a model span that `tallwright-otel`
 records, LiveKit Agents' `llm_request` or the span of an OpenTelemetry instrumentation of the client, is
 left to that span, so it is recorded once.
 

@@ -8,6 +8,9 @@
   offered, and the reply (each ``message`` item of the output, its ``output_text`` and ``refusal`` parts), as
   context; each ``function_call`` and ``custom_tool_call`` item of the output, as an action.
 
+``parse`` is recorded as ``create`` is, and a streamed answer once it has ended (``chat_whole``,
+``responses_whole``); the client's own ``stream`` helpers go through ``create``.
+
 A message keeps the fields in :data:`MESSAGE_FIELDS`, and its content the parts in :data:`PART_TYPES`; an input
 item is kept when its type is one of :data:`ITEM_TYPES`, its content the parts in :data:`ITEM_PARTS`. A reply keeps
 the fields in :data:`REPLY_FIELDS` and the parts in :data:`REPLY_PARTS`, or for the Responses API the parts in
@@ -128,7 +131,7 @@ def chat_reply(answer: Any) -> dict[str, Any]:
     ended. Its tool calls are actions of their own (:func:`chat_actions`)."""
     found = plain(answer)
     if not isinstance(found, Mapping):
-        return unread()  # not read: raised, streamed, or not an answer this reads (`with_raw_response`)
+        return unread()  # not read: raised, nothing of a stream came, or not an answer this reads (`with_raw_response`)
     reply: list[dict[str, Any]] = []
     omitted: list[str] = []
     for choice in listed(found.get("choices")):
@@ -141,6 +144,39 @@ def chat_reply(answer: Any) -> dict[str, Any]:
         reply.append({"content": content, "refusal": message.get("refusal"), "finish_reason": choice.get("finish_reason")})
         omitted += dropped(message, ("role", *REPLY_FIELDS, "tool_calls"), path) + left
     return replied(reply, omitted)
+
+
+def chat_whole(pieces: list[Any], complete: bool) -> dict[str, Any] | None:
+    """The Chat Completions answer its chunks spell. Of a stream that broke off, a choice without a
+    ``finish_reason`` keeps its text and not its tool calls, whose arguments may have been cut short."""
+    model: str | None = None
+    choices: dict[int, dict[str, Any]] = {}
+    calls: dict[int, dict[int, dict[str, Any]]] = {}
+    for piece in map(plain, pieces):
+        if not isinstance(piece, Mapping):
+            continue
+        model = model or text(piece.get("model"))
+        for part in listed(piece.get("choices")):
+            at = part.get("index") or 0
+            choice = choices.setdefault(at, {"index": at, "finish_reason": None, "message": {"role": "assistant", "content": None}})
+            choice["finish_reason"] = part.get("finish_reason") or choice["finish_reason"]
+            for name, value in (part.get("delta") or {}).items():
+                message = choice["message"]
+                if name == "tool_calls":
+                    for call in listed(value):
+                        held = calls.setdefault(at, {}).setdefault(call.get("index") or 0, {"id": None, "type": "function", "function": {"name": "", "arguments": ""}})
+                        held["id"] = call.get("id") or held["id"]
+                        function = call.get("function") or {}
+                        held["function"]["name"] += function.get("name") or ""
+                        held["function"]["arguments"] += function.get("arguments") or ""
+                elif name in REPLY_FIELDS and isinstance(value, str):
+                    message[name] = (message.get(name) or "") + value
+                elif name != "role" and value:
+                    message[name] = True  # what the allowlist leaves out: that it was there, never what it was
+    for at, held_calls in calls.items():
+        if complete or choices[at]["finish_reason"]:
+            choices[at]["message"]["tool_calls"] = [held_calls[i] for i in sorted(held_calls)]
+    return {"model": model, "choices": [choices[at] for at in sorted(choices)]} if choices else None
 
 
 def _item(item: Any, path: str) -> tuple[Any, list[str], list[str]]:
@@ -203,7 +239,7 @@ def responses_reply(answer: Any) -> dict[str, Any]:
     """
     found = plain(answer)
     if not isinstance(found, Mapping):
-        return unread()  # not read: raised, streamed, or not an answer this reads (`with_raw_response`)
+        return unread()  # not read: raised, nothing of a stream came, or not an answer this reads (`with_raw_response`)
     reply: list[Any] = []
     omitted: list[str] = []
     for item in listed(found.get("output")):
@@ -222,20 +258,49 @@ def responses_reply(answer: Any) -> dict[str, Any]:
     return replied(reply, omitted)
 
 
+def responses_whole(pieces: list[Any], complete: bool) -> dict[str, Any] | None:
+    """The Responses API answer its events spell: the one the last event carries, and of a stream that broke off,
+    the items that had arrived, and the text so far of a message still being written."""
+    model: str | None = None
+    items: dict[int, dict[str, Any]] = {}
+    for event in map(plain, pieces):
+        if not isinstance(event, Mapping):
+            continue
+        kind, response, at = event.get("type"), event.get("response"), event.get("output_index") or 0
+        if isinstance(response, Mapping):
+            if kind in ("response.completed", "response.incomplete", "response.failed"):
+                return dict(response)
+            model = model or text(response.get("model"))
+        item = event.get("item")
+        if kind == "response.output_item.done" and isinstance(item, Mapping):
+            items[at] = dict(item)
+        elif kind == "response.output_item.added" and isinstance(item, Mapping) and item.get("type") == "message":
+            items[at] = {**item, "content": []}
+        elif kind == "response.output_text.delta" and at in items:
+            said = items[at]["content"]
+            if not said:
+                said.append({"type": "output_text", "text": ""})
+            said[-1]["text"] += event.get("delta") or ""
+    return {"model": model, "output": [items[at] for at in sorted(items)]} if items else None
+
+
 def auto(client: Any) -> None:
-    """Every OpenAI ``chat.completions.create`` and ``responses.create`` from now on records into ``client``.
+    """Every OpenAI ``chat.completions`` and ``responses`` call (``create``, ``parse``, ``stream``) from now on records
+    into ``client``.
 
     Each module is patched now if the program imported it, else when it does: nothing is imported here. An openai
     from before the Responses API has no such module, and nothing waits for it but a name.
     """
 
     def chat(module: ModuleType) -> None:
-        patch(module.Completions, client, chat_context, chat_actions, chat_reply)
-        patch(module.AsyncCompletions, client, chat_context, chat_actions, chat_reply)
+        for owner in (module.Completions, module.AsyncCompletions):
+            patch(owner, client, chat_context, chat_actions, chat_reply, chat_whole)
+            patch(owner, client, chat_context, chat_actions, chat_reply, name="parse")
 
     def responses(module: ModuleType) -> None:
-        patch(module.Responses, client, responses_context, responses_actions, responses_reply)
-        patch(module.AsyncResponses, client, responses_context, responses_actions, responses_reply)
+        for owner in (module.Responses, module.AsyncResponses):
+            patch(owner, client, responses_context, responses_actions, responses_reply, responses_whole)
+            patch(owner, client, responses_context, responses_actions, responses_reply, name="parse")
 
     imports.when_imported(CHAT, chat)
     imports.when_imported(RESPONSES, responses)

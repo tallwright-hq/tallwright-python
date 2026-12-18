@@ -436,6 +436,7 @@ def close(timeout: float | None = 10.0) -> None:
     is off, it does nothing, and Tallwright stays off until :func:`init` is called again."""
     global _recorder
     if _recorder is not None:
+        handoff.end_arriving()
         handoff.drain(timeout)
         _recorder.close(timeout)
         _recorder = None

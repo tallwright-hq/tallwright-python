@@ -14,7 +14,8 @@ each record (``client.submit``: the evidence, then the sending in the background
 - **Bounded.** A record handed over while ``QUEUE_SIZE`` wait already is not recorded, and the
   ``tallwright_cloud`` logger says so, by what it was and never with content.
 - **Not lost at the end.** ``tallwright_cloud.flush()`` and ``close()`` wait for the queue first, then for the
-  clients; a process that ends waits up to ``EXIT_TIMEOUT`` seconds for it.
+  clients; a process that ends waits up to ``EXIT_TIMEOUT`` seconds for it. What is still arriving then (a model's
+  answer the program stopped reading, :func:`arriving`) is recorded as far as it came.
 
 A failure to make a record (a client that cannot be named, a store that refuses) is logged by its type and the
 next record is made all the same: these are best-effort records, as the integrations' own are. A record that
@@ -28,10 +29,11 @@ import logging
 import os
 import threading
 import time
+import weakref
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 from .ids import Session, current_agent, current_session
 
@@ -91,6 +93,13 @@ class Handoff:
                 self._lock.notify_all()
         if full:
             LOG.warning("%s was not recorded: %d records wait to be made already (best effort)", what, self.size)
+
+    def ready(self) -> None:
+        """Start the thread, so that the end of the process waits for what is handed over until then."""
+        if not self.inline:
+            self._forked()
+            with self._lock:
+                self._ensure()
 
     def drain(self, timeout: float | None = 30.0) -> int:
         """Wait up to ``timeout`` seconds until every record handed over so far is made; how many are still not."""
@@ -158,6 +167,28 @@ def _make(record: _Record) -> None:
         current_agent.reset(acting)
 
 
+class Arriving(Protocol):
+    """Something that hands over its record once it has ended: a streamed answer."""
+
+    def end(self) -> None: ...
+
+
+#: What was begun and has not ended; held weakly, so what the program drops is let go.
+_arriving: weakref.WeakSet[Any] = weakref.WeakSet()
+
+
+def arriving(one: Arriving) -> None:
+    """``one`` hands over its record when it ends, and at the end of the process if nothing ended it before."""
+    _arriving.add(one)
+    HANDOFF.ready()
+
+
+def end_arriving() -> None:
+    """Have everything still arriving hand over what it has: for ``close()`` and the end of the process."""
+    for one in list(_arriving):
+        one.end()
+
+
 _waited_for: list[Handoff] = []
 
 
@@ -169,7 +200,12 @@ def _at_exit(handoff: Handoff) -> None:
     """
     if not any(one is handoff for one in _waited_for):
         _waited_for.append(handoff)
-        atexit.register(handoff.drain, EXIT_TIMEOUT)
+        atexit.register(_end, handoff)
+
+
+def _end(handoff: Handoff) -> None:
+    end_arriving()
+    handoff.drain(EXIT_TIMEOUT)
 
 
 #: The queue the integrations hand their records to.
