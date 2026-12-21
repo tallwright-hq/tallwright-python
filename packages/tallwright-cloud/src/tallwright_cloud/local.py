@@ -19,6 +19,7 @@ any folder it ran in.
 
 from __future__ import annotations
 
+import http.client
 import importlib.util
 import json
 import os
@@ -31,6 +32,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
+
+from .transport import opener_for
 
 #: The key that turns Local Mode on.
 KEY = "local"
@@ -95,9 +98,11 @@ def start(url: str, wait: float = 15.0) -> str | None:
         return f"Local Mode could not be started: {failed}"
     until = time.monotonic() + wait
     while time.monotonic() < until:
-        if running(url, 0.2):
+        ended = begun.poll() is not None
+        # It has its port before it has read its log and keys, and ends there when it cannot: an open port is not enough.
+        if ask(url, "/api/state") is not None:
             return None
-        if begun.poll() is not None and not running(url, 0.5):
+        if ended:
             break
         time.sleep(0.05)
     return f"Local Mode could not be started at {url}; {kept / 'local-mode.log'} says why"
@@ -121,14 +126,15 @@ def _apart() -> dict[str, Any]:
 
 
 def ask(url: str, path: str, body: dict[str, str] | None = None) -> dict[str, object] | None:
-    """What Local Mode at ``url`` answers, or None when it is not Local Mode that answers there."""
+    """What Local Mode at ``url`` answers, or None when it is not Local Mode that answers there. A company's proxy
+    is not asked for an address on this computer."""
     asked = urllib.request.Request(  # noqa: S310 - the loopback address
         url + path, data=None if body is None else json.dumps(body).encode("utf-8"), headers={"Content-Type": "application/json"}
     )
     try:
-        with urllib.request.urlopen(asked, timeout=10) as answered:  # noqa: S310
+        with opener_for(url).open(asked, timeout=10) as answered:
             held = json.loads(answered.read())
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         return None
     return held if isinstance(held, dict) else None
 

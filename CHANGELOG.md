@@ -1,5 +1,16 @@
 # Changelog
 
+## tallwright-cloud 1.0.0rc17
+
+`pip install tallwright-cloud==1.0.0rc17`. `tallwright-core` 0.1.2, `tallwright-verifier` 0.1.2,
+`tallwright-langgraph` 0.1.4, `tallwright-mcp` 0.1.5, `tallwright-openai-agents` 0.1.5 and
+`tallwright-otel` 0.1.9 are unchanged.
+
+- Local Mode counts as started once it answers, not once its port is open. One that ended on an unreadable key
+  file was taken for running in that moment, and the agent was told it records.
+- `tallwright-cloud local` and `local stop` no longer ask a company's proxy (`HTTP_PROXY`) for an address on
+  this computer.
+
 ## tallwright-cloud 1.0.0rc16
 
 `pip install tallwright-cloud==1.0.0rc16`. `tallwright-core` 0.1.2, `tallwright-verifier` 0.1.2,
