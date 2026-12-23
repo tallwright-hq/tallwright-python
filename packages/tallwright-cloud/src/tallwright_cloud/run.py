@@ -18,6 +18,7 @@ signals included; elsewhere it is waited for. A Python started with ``-S``, ``-I
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
@@ -44,7 +45,10 @@ def environment(given: Mapping[str, str]) -> dict[str, str]:
 
 
 def _waited(command: list[str], env: dict[str, str]) -> int:
-    with subprocess.Popen(command, env=env) as running:  # noqa: S603 - the command line the person typed
+    # Found on PATH first, as the shell would: Windows looks in the folder of the running program before PATH, and that
+    # is the base Python's own when this command runs from a virtual environment.
+    found = shutil.which(command[0], path=env.get("PATH")) or command[0]
+    with subprocess.Popen([found, *command[1:]], env=env) as running:  # noqa: S603 - the command line the person typed
         while True:
             try:
                 return running.wait()

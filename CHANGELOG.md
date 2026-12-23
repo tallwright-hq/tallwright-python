@@ -1,5 +1,14 @@
 # Changelog
 
+## tallwright-cloud 1.0.0rc18
+
+`pip install tallwright-cloud==1.0.0rc18`. `tallwright-core` 0.1.2, `tallwright-verifier` 0.1.2,
+`tallwright-langgraph` 0.1.4, `tallwright-mcp` 0.1.5, `tallwright-openai-agents` 0.1.5 and
+`tallwright-otel` 0.1.9 are unchanged.
+
+- On Windows, `tallwright-run python agent.py` in a virtual environment starts that environment's Python. It
+  started the base Python before, where this package is missing or another version, so nothing was recorded.
+
 ## tallwright-cloud 1.0.0rc17
 
 `pip install tallwright-cloud==1.0.0rc17`. `tallwright-core` 0.1.2, `tallwright-verifier` 0.1.2,
